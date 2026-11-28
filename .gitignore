@@ -1,5 +1,8 @@
 node_modules/
 session/
+sessions/
+data/
+bin/
 .env
 *.log
 .agent-sessions/

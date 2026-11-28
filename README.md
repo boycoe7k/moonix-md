@@ -28,7 +28,10 @@ Render's Free web service has 512 MB RAM and 0.1 CPU. Free services can spin dow
 - `AUTHOR` — developer name.
 - `PREFIX` — command prefix.
 - `SESSION_ROOT` — root directory for session folders.
-- `NEXA_VDL_API_KEY`, `UNSPLASH_KEY`, `IMGBB_API_KEY`, `REMOVEBG_KEY`, `OPENAI_API_KEY` — optional API keys.
+- `DATA_DIR` — where per-chat databases, saved stickers and boost jobs are stored (default `./data`, `/tmp/nexora-data` on Render).
+- `UNSPLASH_KEY`, `IMGBB_API_KEY`, `REMOVEBG_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` — optional API keys.
+- `NEXA_VDL_API_KEY` — now only used by the temp-numbers and image/video editor services (downloads no longer use any API).
+- Downloader: `MAX_FILE_SIZE_MB`, `DL_CONCURRENCY`, `YTDLP_PATH`, `FFMPEG_PATH`, `YTDLP_COOKIES`, `YTDLP_PROXY` — see `.env.example`.
 
 Never commit real secrets.
 
@@ -42,6 +45,36 @@ Never commit real secrets.
 - Memory-heavy message storage is capped per session.
 - Baileys is pinned to the 6.7.x line instead of automatically jumping to the v7 RC line.
 
+## Project layout
+
+```
+index.js              session engine, message pipeline (status / delete / view-once / commands)
+commands/<category>.js  one file per menu category (download, group, game, owner, fun, tools, media, ...)
+commands/index.js     loads every category file and dispatches commands + button taps
+lib/downloader.js     LOCAL yt-dlp downloader (the old video-download-api, now inside the bot)
+lib/api.js            every external API call used by commands (AI, editor, numbers, Pinterest, Play Store, ...)
+lib/db.js             per-chat JSON databases: settings / groups / users
+lib/antidelete.js     anti-delete engine      lib/viewonce.js   .vv + autovv
+lib/ghost.js          ghost status            lib/boost.js      channel/group boost
+src/antiban.js        send queue + cooldowns  src/forward.js    channel-forward header (.menu only)
+```
+
+## Per-chat settings
+
+`welcome`, `goodbye`, `autoreact`, `antibadword`, `antilink`, `antidelete`, `autovv` are stored **per chat** (group or DM).
+Turning one on in Group A does not affect Group B. `autostatus`, `anticall` and `ghoststatus` are bot-wide.
+Changing settings needs a group admin (or the owner); `antidelete` and `autovv` forward other people's content to the owner, so they are owner-only.
+
+- `.antidelete on` re-sends deleted messages in the same chat; `.antidelete dm` sends them to the owner's DM.
+- `.autovv on` silently saves view-once photos/videos/voice notes from that chat to the owner's DM (without opening them).
+
+## Downloads
+
+`.yt .play .song .video .tt .ig .reel .fb .dl` run `yt-dlp` on the bot's own host — no external API.
+yt-dlp is auto-downloaded to `./bin` on first use if it isn't installed; ffmpeg comes from `ffmpeg-static`.
+For the most reliable setup use the included `Dockerfile` (yt-dlp + ffmpeg preinstalled). If YouTube answers "not a bot",
+set `YTDLP_COOKIES` or `YTDLP_PROXY`. To support more sites yt-dlp knows (Twitter/X, CapCut, ...), add their hosts to `PLATFORMS` in `lib/downloader.js`.
+
 ## Commands
 
-See `src/commands.js`.
+Send `.menu` in WhatsApp for the full list. To add a command, add it to the matching file in `commands/`.

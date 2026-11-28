@@ -1,11 +1,18 @@
 require("dotenv").config();
 
+// Persistent bot data (per-chat settings, groups, users, stickers, boost jobs).
+// On Render Free the disk is ephemeral, like SESSION_ROOT — point DATA_DIR at a persistent disk to keep it.
+process.env.DATA_DIR = require("path").resolve(
+    process.env.DATA_DIR || (process.env.RENDER ? "/tmp/nexora-data" : "./data")
+);
+
 const {
     default: makeWASocket,
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestWaWebVersion,
-    Browsers
+    Browsers,
+    proto
 } = require("@whiskeysockets/baileys");
 
 const P = require("pino");
@@ -18,7 +25,16 @@ const qrcodeTerminal = require("qrcode-terminal");
 const QRCode = require("qrcode");
 const express = require("express");
 
-const { handleCommand } = require("./src/commands");
+const { handleCommand } = require("./commands");
+const { createDb } = require("./lib/db");
+const registry = require("./lib/registry");
+const { AntiDelete } = require("./lib/antidelete");
+const { LruCache } = require("./lib/msgcache");
+const viewOnceLib = require("./lib/viewonce");
+const ghost = require("./lib/ghost");
+const boost = require("./lib/boost");
+const { unwrap, getViewOnce } = require("./lib/message");
+const { getMessageText } = require("./lib/helpers");
 const { wrapSocket, isStale } = require("./src/antiban");
 const { wrapForward } = require("./src/forward");
 
@@ -46,19 +62,10 @@ const SESSION_ROOT = path.resolve(
     (process.env.RENDER ? "/tmp/nexora-sessions" : "./sessions")
 );
 
+const DATA_ROOT = process.env.DATA_DIR;
+
 const MENU_IMAGE = process.env.MENU_IMAGE ||
     "https://i.ibb.co/xtLwMf12/file-00000000561c824699096bbdc5566486.png";
-
-const settingsDefaults = {
-    autoreact: false,
-    autostatus: true,
-    antibadword: false,
-    antilink: false,
-    antidelete: false,
-    anticall: false,
-    welcome: false,
-    goodbye: false
-};
 
 if (!OWNER_NUMBER) {
     console.warn(chalk.yellow(
@@ -83,6 +90,8 @@ function sessionDir(slot) {
 }
 
 function createSessionState(slot) {
+    const dataDir = path.join(DATA_ROOT, `session-${slot}`);
+    const db = createDb(dataDir);
     return {
         slot,
         sock: null,
@@ -94,9 +103,10 @@ function createSessionState(slot) {
         botId: null,
         name: null,
         lastUpdate: new Date().toISOString(),
-        settings: { ...settingsDefaults },
-        messageStore: new Map(),
-        linkWarnings: new Map(),
+        // Per-chat settings / groups / users databases (JSON, persisted under DATA_DIR/session-<n>/)
+        db,
+        antiDelete: new AntiDelete(path.join(dataDir, "antidelete")),
+        voCache: new LruCache({ max: 100, ttlMs: 2 * 3600 * 1000 }), // incoming view-once messages, for .vv / autovv
         pairingInProgress: false,
         stopping: false
     };
@@ -221,28 +231,6 @@ setInterval(() => {
 
 const LINK_REGEX = /(https?:\/\/[^\s]+|www\.[^\s]+|chat\.whatsapp\.com\/[^\s]+)/i;
 const MAX_LINK_WARNINGS = 3;
-const MAX_STORED_MESSAGES = 200;
-
-function storeMessage(state, message) {
-    if (!message?.key?.id) return;
-    state.messageStore.set(message.key.id, message);
-
-    while (state.messageStore.size > MAX_STORED_MESSAGES) {
-        const oldest = state.messageStore.keys().next().value;
-        if (!oldest) break;
-        state.messageStore.delete(oldest);
-    }
-}
-
-function getMessageText(message) {
-    return (
-        message?.message?.conversation ||
-        message?.message?.extendedTextMessage?.text ||
-        message?.message?.imageMessage?.caption ||
-        message?.message?.videoMessage?.caption ||
-        ""
-    );
-}
 
 // ============================================================
 // PAIRING WEBSITE
@@ -323,8 +311,8 @@ app.post("/api/pair", async (req, res) => {
 
         // A logged-out/failed session cannot be reused safely.
         removeSessionFiles(slot);
-        state.messageStore.clear();
-        state.linkWarnings.clear();
+        state.antiDelete.clear();
+        state.voCache.clear();
         state.reconnectAttempts = 0;
         setSessionStatus(state, {
             connection: "pairing",
@@ -383,7 +371,7 @@ app.get("/api/admin/sessions", requireDashboardToken, (req, res) => {
         success: true,
         sessions: [...sessions.values()].map(s => ({
             ...publicSession(s),
-            settings: s.settings
+            settings: s.db.global()
         }))
     });
 });
@@ -407,9 +395,9 @@ app.post("/api/admin/logout", requireDashboardToken, async (req, res) => {
         state.botId = null;
         state.name = null;
         state.pairingInProgress = false;
-        state.messageStore.clear();
-        state.linkWarnings.clear();
-        state.settings = { ...settingsDefaults };
+        state.antiDelete.clear();
+        state.voCache.clear();
+        state.db.reset();
         state.stopping = false;
         setSessionStatus(state, { connection: "idle" });
         return res.json({ success: true, slot });
@@ -516,6 +504,8 @@ async function handleConnectionUpdate(state, update, sock) {
             qrDataUrl: null
         });
         console.log(chalk.green(`✅ Session ${state.slot} connected: ${state.botId || "WhatsApp"}`));
+        registry.register(state.slot, sock);
+        boost.startBoostWorker();
         return;
     }
 
@@ -524,6 +514,7 @@ async function handleConnectionUpdate(state, update, sock) {
     const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode;
     console.log(chalk.yellow(`⚠️ Session ${state.slot} closed. Code: ${statusCode || "unknown"}`));
 
+    registry.unregister(state.slot, sock);
     state.sock = null;
     state.pairingInProgress = false;
 
@@ -580,19 +571,20 @@ function scheduleReconnect(state) {
 
 async function handleGroupParticipants(state, update) {
     const { id, participants, action } = update;
-    if (!state.settings.welcome && !state.settings.goodbye) return;
+    const chat = state.db.chat(id); // welcome/goodbye are per group
+    if (!chat.welcome && !chat.goodbye) return;
 
     try {
         const metadata = await state.sock.groupMetadata(id);
         for (const participant of participants) {
             const number = participant.split("@")[0];
-            if (action === "add" && state.settings.welcome) {
+            if (action === "add" && chat.welcome) {
                 await state.sock.sendMessage(id, {
                     text: `👋 Welcome @${number} to *${metadata.subject}*!`,
                     mentions: [participant]
                 });
             }
-            if (action === "remove" && state.settings.goodbye) {
+            if (action === "remove" && chat.goodbye) {
                 await state.sock.sendMessage(id, {
                     text: `👋 Goodbye @${number}!`,
                     mentions: [participant]
@@ -604,6 +596,25 @@ async function handleGroupParticipants(state, update) {
     }
 }
 
+const REVOKE_PROTOCOL = proto?.Message?.ProtocolMessage?.Type?.REVOKE ?? 0;
+const REVOKE_STUB = proto?.WebMessageInfo?.StubType?.REVOKE ?? 1;
+
+async function handleStatusUpdate(state, msg) {
+    const sock = state.sock;
+    const globals = state.db.global();
+
+    if (globals.autostatus) {
+        try { await sock.readMessages([msg.key]); } catch {}
+    }
+
+    // Ghost status: cache + notify the owner (once, from the primary session) without ever marking it read.
+    if (!msg.key.fromMe && !isStale(msg) && globals.ghoststatus && registry.isPrimary(state.slot)) {
+        try { await ghost.onStatusUpdate(sock, msg); } catch (error) {
+            console.error(chalk.red(`Session ${state.slot} ghost status error:`), error.message);
+        }
+    }
+}
+
 async function handleMessages(state, messages) {
     const sock = state.sock;
     if (!sock) return;
@@ -612,22 +623,54 @@ async function handleMessages(state, messages) {
         if (!msg?.message) continue;
 
         try {
-            if (state.settings.antidelete && msg.key?.id) {
-                storeMessage(state, msg);
+            const jid = msg.key?.remoteJid;
+            if (!jid) continue;
+
+            if (jid === "status@broadcast") {
+                await handleStatusUpdate(state, msg);
+                continue;
             }
 
-            if (state.settings.autostatus && msg.key?.remoteJid === "status@broadcast") {
-                try { await sock.readMessages([msg.key]); } catch {}
+            // A delete can arrive as a protocol message in messages.upsert (handled here)
+            // or as a REVOKE stub in messages.update (handleDeletedMessages) — both end up in one place.
+            const protocol = unwrap(msg.message)?.protocolMessage;
+            if (protocol) {
+                if (protocol.type === REVOKE_PROTOCOL && protocol.key?.id) {
+                    await state.antiDelete.handleRevoke(state, {
+                        chatJid: jid,
+                        id: protocol.key.id,
+                        deleter: msg.key.participant || (msg.key.fromMe ? undefined : jid)
+                    });
+                }
+                continue;
             }
 
-            if (state.settings.antilink && msg.key?.remoteJid?.endsWith("@g.us")) {
+            const stale = isStale(msg);
+            const chat = state.db.chat(jid); // THIS chat's settings
+
+            if (!stale) {
+                // View-once: always remember it (so .vv can use the intact original);
+                // with autovv ON for this chat, also save it to the owner's DM without opening it.
+                const viewOnce = getViewOnce(msg.message);
+                if (viewOnce) {
+                    viewOnceLib.remember(state, msg, viewOnce);
+                    if (chat.autovv && !msg.key.fromMe) {
+                        viewOnceLib.saveToOwner(state, msg, viewOnce).catch(error =>
+                            console.error(chalk.red(`Session ${state.slot} autovv error:`), error.message));
+                    }
+                }
+
+                if (chat.antidelete && !msg.key.fromMe) state.antiDelete.remember(sock, msg);
+            }
+
+            if (chat.antilink && jid.endsWith("@g.us")) {
                 await handleAntiLink(state, msg);
             }
 
-            if (isStale(msg)) continue;
+            if (stale) continue;
             await handleCommand(sock, msg, {
-                startTime: process.uptime(),
-                settings: state.settings
+                startTime: Date.now() - process.uptime() * 1000,
+                session: state
             });
         } catch (error) {
             console.error(chalk.red(`Session ${state.slot} message handler error:`), error);
@@ -658,9 +701,8 @@ async function handleAntiLink(state, msg) {
 
         try { await sock.sendMessage(groupJid, { delete: msg.key }); } catch {}
 
-        const warningKey = `${groupJid}:${sender}`;
-        const current = (state.linkWarnings.get(warningKey) || 0) + 1;
-        state.linkWarnings.set(warningKey, current);
+        const current = state.db.warnings(groupJid, sender) + 1;
+        state.db.setWarnings(groupJid, sender, current);
 
         if (current >= MAX_LINK_WARNINGS) {
             try {
@@ -668,7 +710,7 @@ async function handleAntiLink(state, msg) {
             } catch (error) {
                 console.error(chalk.red(`Session ${state.slot} anti-link removal error:`), error);
             }
-            state.linkWarnings.delete(warningKey);
+            state.db.setWarnings(groupJid, sender, 0);
         } else {
             await sock.sendMessage(groupJid, {
                 text: `⚠️ @${sender.split("@")[0]} links are not allowed here.\n\nWarning ${current}/${MAX_LINK_WARNINGS}`,
@@ -681,22 +723,20 @@ async function handleAntiLink(state, msg) {
 }
 
 async function handleDeletedMessages(state, updates) {
-    if (!state.settings.antidelete || !state.sock) return;
+    if (!state.sock) return;
 
     for (const update of updates) {
-        if (update.update?.message) continue;
         const key = update.key;
-        const original = key?.id ? state.messageStore.get(key.id) : null;
-        if (!original?.message || !key?.remoteJid) continue;
+        // Only genuine deletions: Baileys marks them with the REVOKE stub (message becomes null).
+        const isRevoke = update.update?.messageStubType === REVOKE_STUB ||
+            (update.update && "message" in update.update && update.update.message === null);
+        if (!isRevoke || !key?.id || !key?.remoteJid) continue;
 
         try {
-            const sender = key.participant || key.remoteJid;
-            await state.sock.sendMessage(key.remoteJid, {
-                text: `🛡️ *Anti-Delete*\n\nMessage deleted by @${sender.split("@")[0]}`,
-                mentions: [sender]
-            });
-            await state.sock.relayMessage(key.remoteJid, original.message, {
-                messageId: original.key?.id
+            await state.antiDelete.handleRevoke(state, {
+                chatJid: key.remoteJid,
+                id: key.id,
+                deleter: update.update?.key?.participant || key.participant || (key.fromMe ? undefined : key.remoteJid)
             });
         } catch (error) {
             console.error(chalk.red(`Session ${state.slot} anti-delete error:`), error);
@@ -705,7 +745,7 @@ async function handleDeletedMessages(state, updates) {
 }
 
 async function handleCalls(state, calls) {
-    if (!state.settings.anticall || !state.sock) return;
+    if (!state.db.global().anticall || !state.sock) return;
 
     for (const call of calls) {
         if (call.status !== "offer") continue;
@@ -750,6 +790,7 @@ function showBanner() {
     }
     console.log(chalk.gray(`${BOT_NAME} • ${AUTHOR} • max ${MAX_SESSIONS} sessions`));
     console.log(chalk.gray(`Session storage: ${SESSION_ROOT}`));
+    console.log(chalk.gray(`Data storage: ${DATA_ROOT}`));
 }
 
 // ============================================================
@@ -765,6 +806,7 @@ async function gracefulShutdown(signal) {
     console.log(chalk.yellow(`\n${signal} received. Shutting down Moonix MD...`));
 
     for (const state of sessions.values()) {
+        try { state.db.flush(); } catch {}
         state.stopping = true;
         if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
         if (state.sock) {
