@@ -1,5 +1,5 @@
 // commands/search.js — search commands (split out of the old commands.js).
-const { BOT_NAME, PREFIX, reply, sendButtons, wait, wrapCaption } = require("../lib/helpers");
+const { BOT_NAME, PREFIX, relayNative, reply, sendButtons, wait, wrapCaption } = require("../lib/helpers");
 const api = require("../lib/api");
 
 const handlers = {};
@@ -39,7 +39,7 @@ handlers["news"] = async function (ctx) {
   }
 };
 
-const { generateWAMessageFromContent, generateWAMessageContent, proto } = require("@whiskeysockets/baileys");
+const { generateWAMessageContent, proto } = require("@whiskeysockets/baileys");
 
 handlers["wiki"] = async ({ sock, msg, text }) => {
   if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}wiki <topic>`);
@@ -108,18 +108,12 @@ const pinHandler = async ({ sock, msg, jid, parts }) => {
   if (!cards.length) return sock.sendMessage(jid, { text: `❌ Failed to load images` }, { quoted: msg });
 
   try {
-    const carousel = generateWAMessageFromContent(jid, {
-      viewOnceMessage: { message: {
-        messageContextInfo: { deviceListMetadataVersion: 2, deviceListMetadata: {} },
-        interactiveMessage: IM.create({
-          body: IM.Body.create({ text: `PINTEREST • ${query}\n${cards.length} images • swipe →` }),
-          footer: IM.Footer.create({ text: BOT_NAME }),
-          header: IM.Header.create({ title: "PINTEREST", hasMediaAttachment: false }),
-          carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 }),
-        }),
-      } },
-    }, { userJid: sock.user?.id, quoted: msg });
-    await sock.relayMessage(jid, carousel.message, { messageId: carousel.key.id });
+    await relayNative(sock, jid, msg, IM.create({
+      body: IM.Body.create({ text: `PINTEREST • ${query}\n${cards.length} images • swipe →` }),
+      footer: IM.Footer.create({ text: BOT_NAME }),
+      header: IM.Header.create({ title: "PINTEREST", hasMediaAttachment: false }),
+      carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 }),
+    }));
   } catch (err) {
     // Carousel not supported on this client/Baileys build: fall back to plain images.
     for (const img of picked) {

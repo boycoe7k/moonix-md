@@ -75,6 +75,16 @@ yt-dlp is auto-downloaded to `./bin` on first use if it isn't installed; ffmpeg 
 For the most reliable setup use the included `Dockerfile` (yt-dlp + ffmpeg preinstalled). If YouTube answers "not a bot",
 set `YTDLP_COOKIES` or `YTDLP_PROXY`. To support more sites yt-dlp knows (Twitter/X, CapCut, ...), add their hosts to `PLATFORMS` in `lib/downloader.js`.
 
-## Commands
+## Menus
+
+- `.menu` / `.help` — main menu: banner, bot stats and a **Select Menu Category** list (plus Join Channel and Owner buttons). This is the only message that looks forwarded from the channel.
+- `.toolsmenu .dlmenu .searchmenu .aimenu .mediamenu .groupmenu .channelmenu .gamemenu .ownermenu` — each category's own menu.
+- `.menu2` / `.allmenu` — every command at once. All menus are generated from the registered commands, so a new command shows up automatically.
+
+## Plugins included
+
+`.gcstatus` (group status: lists, many groups, colours, audience) · `.channelstatus` + `.newsletter` · `.pending .accept .reject` (join requests) · `.meta` ·
+`.wtheme .btheme` (shared chat themes — patches Baileys on first use and restarts the bot once) · `.tostickervid` (sound stickers, needs ffmpeg) ·
+`.ssstik` (TikTok via ssstik.io) · sports: `.flive .fupcoming .ffinished .fleagues .fstand .fnews .fmatchdetails .fmatchscore` (+ `.b*` for basketball, `.sports`; need `APIMOVIE_KEY`) and keyless `.snlive .snleagues .snnews .snfetch`.
 
 Send `.menu` in WhatsApp for the full list. To add a command, add it to the matching file in `commands/`.

@@ -143,6 +143,44 @@ handlers["wallpaper"] = handlers["wallpaper4k"] = async ({ sock, msg, jid, text,
   }
 };
 
+// .ssstik <tiktok url> [hd|sd|nowm|mp3|photo] — TikTok via ssstik.io (HD / no-watermark / MP3 / photo slideshows).
+// Unlike .tt (local yt-dlp), this contacts the third-party site ssstik.io.
+const ssstikLib = require("../lib/ssstik");
+const axiosS = require("axios");
+const SS_LABEL = { video_hd: ["📈 HD", "hd"], video_no_watermark: ["💧 No watermark", "nowm"], video_sd: ["📉 SD", "sd"], audio_mp3: ["🎵 MP3", "mp3"] };
+
+handlers["ssstik"] = async ({ sock, msg, jid, parts }) => {
+  const url = parts.find((p) => ssstikLib.TIKTOK_RE.test(p));
+  if (!url) return reply(sock, msg, `❓ *Usage:* ${PREFIX}ssstik <tiktok link> [hd|sd|nowm|mp3|photo]`);
+  const want = (parts.find((p) => ["hd", "sd", "nowm", "mp3", "audio", "photo"].includes(p.toLowerCase())) || "").toLowerCase();
+  await react(sock, msg, "⏳");
+  try {
+    const r = await ssstikLib.scrape(url);
+    const d = r.downloads;
+    const caption = wrapCaption(`🎵 *${r.author || "TikTok"}*${r.description ? `\n${r.description.slice(0, 300)}` : ""}`);
+    const key = want === "mp3" || want === "audio" ? "audio_mp3" : want === "hd" ? "video_hd" : want === "sd" ? "video_sd" : want === "nowm" ? "video_no_watermark"
+      : ["video_hd", "video_no_watermark", "video_sd"].find((k) => d[k]);
+    const fetchBuf = async (u) => Buffer.from((await axiosS.get(u, { responseType: "arraybuffer", timeout: 60000, maxContentLength: 100 * 1024 * 1024, headers: { "User-Agent": ssstikLib.UA, Referer: "https://ssstik.io/" } })).data);
+
+    if ((want === "photo" || !key || !d[key]) && d.photo) {
+      const photos = (Array.isArray(d.photo) ? d.photo.map((p) => p.url) : [d.photo]).slice(0, 10);
+      for (const [i, u] of photos.entries()) await sock.sendMessage(jid, { image: await fetchBuf(u), ...(i === 0 ? { caption } : {}) }, { quoted: msg });
+    } else if (key && d[key]) {
+      const buf = await fetchBuf(d[key]);
+      if (key === "audio_mp3") await sock.sendMessage(jid, { audio: buf, mimetype: "audio/mpeg" }, { quoted: msg });
+      else await sock.sendMessage(jid, { video: buf, mimetype: "video/mp4", caption }, { quoted: msg });
+    } else {
+      throw new Error("no downloadable media found for that link");
+    }
+    await react(sock, msg, "✅");
+    const others = Object.keys(SS_LABEL).filter((k) => d[k] && k !== key);
+    if (others.length) await sendButtons(sock, jid, msg, { text: "✅ *Done.* Want another format?", footer: BOT_NAME, buttons: others.map((k) => ({ text: SS_LABEL[k][0], id: `${PREFIX}ssstik ${url} ${SS_LABEL[k][1]}` })) });
+  } catch (err) {
+    await react(sock, msg, "❌");
+    await reply(sock, msg, `❌ *SSSTik failed:* ${err.message}`);
+  }
+};
+
 const exportsExtra = { downloadMedia };
 
 module.exports = Object.assign({

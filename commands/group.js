@@ -1,5 +1,5 @@
 // commands/group.js — group commands (split out of the old commands.js).
-const { OWNER, PREFIX, getContextInfo, getQuotedOrDirectMedia, postGroupStatus, reply, requireGroupAdmin } = require("../lib/helpers");
+const { OWNER, PREFIX, getContextInfo, getSender, numberOfJid, reply, requireGroupAdmin, wrapCaption } = require("../lib/helpers");
 const { runVideoOp } = require("../lib/editor");
 const KICKALL_DELAY_MS = parseInt(process.env.KICKALL_DELAY_MS || "4000", 10);
 
@@ -125,33 +125,6 @@ handlers["revoke"] = async function (ctx) {
   }
 };
 
-handlers["gcstatus"] = async function (ctx) {
-  const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
-  {
-    if (!isGroup) return reply(sock, msg, "❌ *Groups only!*");
-    const senderNum = (msg.key.participant || "").split("@")[0];
-    if (!msg.key.fromMe && senderNum !== OWNER) return reply(sock, msg, "❌ *Owner only.*");
-    const q = getContextInfo(msg)?.quotedMessage;
-    const src = q || msg.message;
-    const kind = src?.imageMessage ? "image" : src?.videoMessage ? "video" : null;
-    try {
-      if (kind) {
-        const buf = await getQuotedOrDirectMedia(msg, kind);
-        const caption = text;
-        await postGroupStatus(sock, jid, kind === "image" ? { image: buf, caption } : { video: buf, caption });
-      } else if (text) {
-        await postGroupStatus(sock, jid, { text });
-      } else {
-        return reply(sock, msg, `❓ *Usage:* reply to a photo/video with \`${PREFIX}gcstatus [caption]\`, send media with that caption, or \`${PREFIX}gcstatus <text>\``);
-      }
-      await reply(sock, msg, "✅ *Group status posted.*");
-    } catch (err) {
-      await reply(sock, msg, `❌ *Group status failed:* ${err.message}`);
-    }
-    return;
-  }
-};
-
 handlers["groupinfo"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {
@@ -237,9 +210,107 @@ handlers["unmute"] = async function (ctx) {
 };
 
 const { revealViewOnce } = require("../lib/viewonce");
+const groupStatusLib = require("../lib/groupstatus");
+const chatThemeLib = require("../lib/chattheme");
+const ghostLib = require("../lib/ghost");
 
 // .vv — reveal a view-once photo / video / voice note (reply to it)
 handlers["vv"] = async (ctx) => revealViewOnce(ctx);
+
+// .gcstatus — post text/media as a group status (upgraded: lists, multi-group, colours, audience)
+handlers["gcstatus"] = (ctx) => groupStatusLib.run(ctx);
+
+// .wtheme / .btheme — shared chat wallpaper / background / bubble colour
+handlers["wtheme"] = (ctx) => chatThemeLib.run(ctx, "wtheme");
+handlers["btheme"] = (ctx) => chatThemeLib.run(ctx, "btheme");
+
+// ── group admin helpers (pending / accept / reject / meta) ──
+const isAdminP = (p) => Boolean(p && (p.admin === "admin" || p.admin === "superadmin"));
+async function adminStatus(sock, groupJid, senderId) {
+  const meta = await sock.groupMetadata(groupJid);
+  const find = (id) => meta.participants.find((p) => numberOfJid(p.id) === numberOfJid(id) || (p.lid && numberOfJid(p.lid) === numberOfJid(id)));
+  return { meta, isSenderAdmin: isAdminP(find(senderId)), isBotAdmin: isAdminP(find(sock.user?.id)) };
+}
+async function requestList(sock, jid) {
+  const list = await sock.groupRequestParticipantsList(jid);
+  return Array.isArray(list) ? list : [];
+}
+const sendMention = (sock, jid, msg, text, mentions = []) =>
+  sock.sendMessage(jid, { text: wrapCaption(text), mentions }, { quoted: msg });
+
+// .pending — join requests in a group. (In a DM it still opens the ghost-status inbox, for the owner.)
+handlers["pending"] = async ({ sock, msg, jid, isGroup, isOwner, parts, cmd }) => {
+  if (!isGroup) {
+    if (!isOwner) return reply(sock, msg, "❌ *Use this in a group to see its join requests.*");
+    return ghostLib.runSV(sock, msg, parts, cmd);
+  }
+  try {
+    const { isSenderAdmin, isBotAdmin } = await adminStatus(sock, jid, getSender(msg));
+    if (!isSenderAdmin && !isOwner) return reply(sock, msg, "❌ *Only group admins can view pending requests.*");
+    if (!isBotAdmin) return reply(sock, msg, "❌ *I need to be a group admin to view pending requests.*");
+    const requests = await requestList(sock, jid);
+    if (!requests.length) return reply(sock, msg, "✅ *No pending join requests.*");
+    const mentions = requests.map((r) => r.jid || r.id).filter(Boolean);
+    let text = `⏳ *PENDING JOIN REQUESTS (${requests.length})*\n\n`;
+    requests.forEach((r, i) => {
+      const id = r.jid || r.id;
+      const when = r.request_time ? new Date(Number(r.request_time) * 1000).toLocaleString() : "";
+      text += `*${i + 1}.* @${numberOfJid(id)}${when ? `\n    🕐 ${when}` : ""}\n`;
+    });
+    text += `\n${PREFIX}accept all | 1,2,3   ·   ${PREFIX}reject all | 1,2,3`;
+    await sendMention(sock, jid, msg, text, mentions);
+  } catch (err) {
+    await reply(sock, msg, `❌ *Failed to fetch pending requests:* ${err.message}`);
+  }
+};
+
+const processRequests = (action) => async ({ sock, msg, jid, isGroup, isOwner, parts, text }) => {
+  if (!isGroup) return reply(sock, msg, "❌ *This command works only in groups.*");
+  const verb = action === "approve" ? "accept" : "reject";
+  try {
+    const { isSenderAdmin, isBotAdmin } = await adminStatus(sock, jid, getSender(msg));
+    if (!isSenderAdmin && !isOwner) return reply(sock, msg, "❌ *Only group admins can manage join requests.*");
+    if (!isBotAdmin) return reply(sock, msg, "❌ *I need to be a group admin to do that.*");
+    if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${verb} all  |  ${PREFIX}${verb} 1,2,3\n_Use ${PREFIX}pending to see the list._`);
+    const requests = await requestList(sock, jid);
+    if (!requests.length) return reply(sock, msg, "✅ *No pending join requests.*");
+    const all = parts.length === 1 && parts[0].toLowerCase() === "all";
+    const picks = all ? requests : text.split(/[,\s]+/).map((n) => requests[parseInt(n, 10) - 1]).filter(Boolean);
+    if (!picks.length) return reply(sock, msg, `❌ *No matching request numbers.* There are ${requests.length} pending.`);
+    const ids = [...new Set(picks.map((r) => r.jid || r.id).filter(Boolean))];
+    const results = await sock.groupRequestParticipantsUpdate(jid, ids, action);
+    const ok = (Array.isArray(results) ? results : ids.map(() => ({ status: "200" }))).filter((r) => !r.status || String(r.status) === "200").length;
+    await sendMention(sock, jid, msg, `${action === "approve" ? "✅" : "🚫"} *${ok}/${ids.length} request(s) ${action === "approve" ? "approved" : "rejected"}.*`, ids);
+  } catch (err) {
+    await reply(sock, msg, `❌ *Failed to ${verb} requests:* ${err.message}`);
+  }
+};
+handlers["accept"] = processRequests("approve");
+handlers["reject"] = processRequests("reject");
+
+// .meta — watch a group's admin/settings changes (-add / -remove); works in a group, or in DM with a group JID
+handlers["meta"] = async ({ sock, msg, jid, isGroup, isOwner, parts, session }) => {
+  const flag = (parts[0] || "").toLowerCase();
+  const metaDb = session.db.settings;
+  const targetJid = isGroup ? jid : (parts[1] || "").endsWith("@g.us") ? parts[1] : null;
+  if (!isOwner) return reply(sock, msg, "❌ *Owner only!*");
+  if (!["-add", "-remove", "add", "remove"].includes(flag) || !targetJid) {
+    const watched = Object.keys(metaDb.get("_meta") || {});
+    return reply(sock, msg, `📋 *GROUP META WATCH*\n\n${PREFIX}meta -add  — start watching this group\n${PREFIX}meta -remove  — stop watching\n_(from a DM: ${PREFIX}meta -add <group jid>)_\n\nWatching: *${watched.length}* group(s)`);
+  }
+  const list = { ...(metaDb.get("_meta") || {}) };
+  if (flag.endsWith("add")) {
+    try {
+      const meta = await sock.groupMetadata(targetJid);
+      list[targetJid] = { name: meta.subject, addedAt: Date.now() };
+      metaDb.set("_meta", list);
+      return reply(sock, msg, `✅ *Now watching* ${meta.subject}.`);
+    } catch (err) { return reply(sock, msg, `❌ *Couldn't read that group:* ${err.message}`); }
+  }
+  delete list[targetJid];
+  metaDb.set("_meta", list);
+  return reply(sock, msg, `✅ *Stopped watching* ${targetJid}.`);
+};
 
 module.exports = Object.assign({
   category: "group",

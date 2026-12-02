@@ -8,7 +8,8 @@ const ghost = require("../lib/ghost");
 
 // .sv is public (save any replied-to media); the status inbox itself belongs to the owner.
 handlers["sv"] = async ({ sock, msg, parts, cmd }) => ghost.runSV(sock, msg, parts, cmd);
-for (const name of ["status", "statuslist", "pending", "ghost"]) {
+// ".pending" lives in the group commands (join requests); in a DM it forwards to the ghost inbox.
+for (const name of ["status", "statuslist", "ghost"]) {
   handlers[name] = async ({ sock, msg, parts, cmd }) => {
     if (!isOwnerMsg(msg)) return reply(sock, msg, "❌ *Owner only!*");
     return ghost.runSV(sock, msg, parts, cmd);

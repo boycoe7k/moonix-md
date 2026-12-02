@@ -201,6 +201,9 @@ handlers["delsticker"] = async ({ sock, msg, jid, parts }) => {
   return sock.sendMessage(jid, { text: `✅ Deleted ${id}` }, { quoted: msg });
 };
 
+// .tostickervid — sound sticker (sticker + its own audio)
+handlers["tostickervid"] = (ctx) => require("../lib/soundsticker").run(ctx);
+
 module.exports = Object.assign({
   category: "media",
   commands: handlers,
