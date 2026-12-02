@@ -213,6 +213,7 @@ const { revealViewOnce } = require("../lib/viewonce");
 const groupStatusLib = require("../lib/groupstatus");
 const chatThemeLib = require("../lib/chattheme");
 const ghostLib = require("../lib/ghost");
+const metaAiLib = require("../lib/metaai");
 
 // .vv — reveal a view-once photo / video / voice note (reply to it)
 handlers["vv"] = async (ctx) => revealViewOnce(ctx);
@@ -223,6 +224,10 @@ handlers["gcstatus"] = (ctx) => groupStatusLib.run(ctx);
 // .wtheme / .btheme — shared chat wallpaper / background / bubble colour
 handlers["wtheme"] = (ctx) => chatThemeLib.run(ctx, "wtheme");
 handlers["btheme"] = (ctx) => chatThemeLib.run(ctx, "btheme");
+
+// Meta AI membership commands. Keep .meta reserved for the existing group-meta watcher.
+handlers["addmeta"] = (ctx) => metaAiLib.add(ctx);
+handlers["removemeta"] = handlers["rmeta"] = (ctx) => metaAiLib.remove(ctx);
 
 // ── group admin helpers (pending / accept / reject / meta) ──
 const isAdminP = (p) => Boolean(p && (p.admin === "admin" || p.admin === "superadmin"));
