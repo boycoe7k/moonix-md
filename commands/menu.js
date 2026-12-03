@@ -1,11 +1,12 @@
 // commands/menu.js — menu commands (split out of the old commands.js).
-const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, OWNER, PREFIX, getRuntime, reply, sendButtons } = require("../lib/helpers");
+const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, urlToBuffer } = require("../lib/helpers");
 
 const handlers = {};
 
 
 const fs = require("fs");
 const os = require("os");
+const sharp = require("sharp");
 
 // ═══ MENU SYSTEM ═══
 // .menu / .help  → main menu (image + stats) with a "Select Menu Category" list, Join Channel link and Owner button
@@ -13,18 +14,6 @@ const os = require("os");
 // .menu2 / .allmenu → every command in one go (the classic full menu)
 const CHANNEL_URL = `https://whatsapp.com/channel/${process.env.CHANNEL_INVITE_CODE || "0029VbBxPYN2kNFj3I1H1e0f"}`;
 const WEBSITE_URL = "https://mxbot.netfy.co.zw";
-
-// Usage hints shown next to a command name in the menus.
-const HINTS = {
-  play: "<query>", song: "<query|url>", video: "<query|url>", yt: "<url|query>", dl: "<url> [audio]", ssstik: "<url> [hd|sd|nowm|mp3]",
-  pin: "<query> <count>", ps: "<app>", wiki: "<topic>", define: "<word>", weather: "<city>", stickreact: "<id> <n>", delsticker: "<id>",
-  tostickervid: "[audio url]", boost: "<link> <n> <time> <emoji>", gcstatus: "[nums|all] <text>", channelstatus: "<target> <text>",
-  newsletter: "<channel link>", wtheme: "<image|url|off>", btheme: "<colour|bubble n|off>", meta: "-add|-remove", accept: "all|1,2", reject: "all|1,2",
-  fstand: "<league>", bstand: "<league>", fmatchdetails: "<n>", bmatchdetails: "<n>", snnews: "[page|id]", snlive: "[football|basketball]",
-  snfetch: "[live|news]", tts: "<text>", image: "<prompt>", tr: "<lang> <text>", numbers: "<country>", otp: "<number>", setbotpp: "(reply to image)",
-  del: "(reply to my msg)",
-};
-const ON_OFF = new Set(["welcome", "goodbye", "autoreact", "antibadword", "antilink", "autovv", "autostatus", "anticall", "ghoststatus"]);
 
 // Categories shown in the picker (10 rows, like SubZero). Each is built from one or more command files.
 const CATEGORIES = [
@@ -50,11 +39,7 @@ function sectionLines(file) {
     if (!byFn.has(key)) byFn.set(key, []);
     byFn.get(key).push(name);
   }
-  return [...byFn.values()].map((names) => {
-    const first = names[0];
-    const hint = ON_OFF.has(first) ? "on/off" : first === "antidelete" ? "on/dm/off" : HINTS[first] || "";
-    return `${names.map((n) => PREFIX + n).join(" / ")}${hint ? " " + hint : ""}`;
-  });
+  return [...byFn.values()].map((names) => names.map((n) => `${PREFIX}${n}`).join(" / "));
 }
 
 const box = (title, lines) => `╭━━〔 ${title} 〕━━⬣\n${lines.map((l) => `┃➤ ${l}`).join("\n")}\n╰━━━━━━━━━━━━━━━━━━━━⬣`;
@@ -62,7 +47,7 @@ const box = (title, lines) => `╭━━〔 ${title} 〕━━⬣\n${lines.map((
 function mainSection() {
   const { modules } = require("./index");
   const cats = [...CATEGORIES.map((c) => PREFIX + c.cmd), PREFIX + "mainmenu"].join(" / ");
-  return box("🏠 MENUS", [`${PREFIX}menu / ${PREFIX}help`, `${PREFIX}menu2 / ${PREFIX}allmenu`, cats]);
+  return box("🏠 MENUS", [`${PREFIX}menu / ${PREFIX}help`, `${PREFIX}menu2 / ${PREFIX}allmenu`, `${PREFIX}menu3`, `${PREFIX}menu4`, cats]);
 }
 
 function categoryText(cat) {
@@ -128,9 +113,14 @@ handlers["menu"] = handlers["help"] = async ({ sock, msg, jid, startTime }) => {
 // ── per-category menus: plain image + text, no forwarding, no buttons ──
 async function sendPlain(sock, msg, jid, text) {
   const img = bannerImage();
-  if (img && text.length <= 2800) return sock.sendMessage(jid, { image: img, caption: text }, { quoted: msg });
-  if (img) await sock.sendMessage(jid, { image: img, caption: `${BOT_NAME} — full menu` }, { quoted: msg });
-  return sock.sendMessage(jid, { text }, { quoted: img ? undefined : msg });
+  // Interactive messages carry the banner and the complete menu text together.
+  if (img) {
+    return sendButtons(sock, jid, msg, {
+      raw: true, image: img, text, footer: `© ${BOT_NAME} By ${AUTHOR}`,
+      buttons: [{ text: "Main Menu", id: `${PREFIX}menu` }],
+    });
+  }
+  return sock.sendMessage(jid, { text }, { quoted: msg });
 }
 for (const cat of CATEGORIES) {
   handlers[cat.cmd] = async ({ sock, msg, jid }) => {
@@ -142,6 +132,46 @@ handlers["mainmenu"] = handlers[CATEGORIES[0].cmd];
 // .menu2 / .allmenu — every command in one go (the classic full menu). Plain image + text, not forwarded.
 handlers["menu2"] = handlers["allmenu"] = async ({ sock, msg, jid, startTime }) => {
   await sendPlain(sock, msg, jid, buildMenu(msg.pushName || "User", getRuntime(startTime)));
+};
+
+// ── .menu3 — branded Native Flow experiment (Menu 03) ──
+const MENU3_IMAGE_URL = "https://i.ibb.co/QF03Xdzf/file-00000000a59481f5b6f81aca807fcb20.png";
+handlers["menu3"] = async ({ sock, msg, jid, startTime }) => {
+  let image = bannerImage();
+  try {
+    const remote = await urlToBuffer(MENU3_IMAGE_URL, { timeout: 25000 });
+    image = await sharp(remote).resize(1280, 720, { fit: "cover", position: "centre" }).jpeg({ quality: 88 }).toBuffer();
+  } catch (err) {
+    console.warn("[menu3] Remote banner unavailable; using local menu image:", err.message);
+  }
+  const runtime = getRuntime(startTime);
+  const greeting = `Hello ${msg.pushName || "User"}!`;
+  const text = `${greeting}\n\n『 MOONIX MD • BOT INFO 』\n◦ Name : ${BOT_NAME}\n◦ Owner : ${AUTHOR}\n◦ Version : ${require("../package.json").version}\n◦ Mode : Public\n◦ Prefix : [ ${PREFIX} ]\n◦ Runtime : NodeJS (${runtime})\n◦ Library : Baileys\n◦ Commands : ${require("./index").registry.size}`;
+  await sendButtons(sock, jid, msg, {
+    raw: true, image: image || undefined, text,
+    footer: `© 2026 ${BOT_NAME} By ${AUTHOR}`,
+    messageParams: { limited_time_offer: { text: BOT_NAME, url: `https://wa.me/${String(sock.user?.id || "").split(":")[0].split("@")[0]}`, copy_code: `${BOT_NAME} | ${PREFIX}menu`, expiration_time: Date.now() + 6 * 3600 * 1000 } },
+    buttons: [
+      { text: BOT_NAME, copyCode: `${BOT_NAME} | ${PREFIX}menu`, id: "copy_moonix_tag" },
+      { text: "📂 Categories", id: `${PREFIX}menu` },
+      { text: "🏓 Ping", id: `${PREFIX}ping` },
+    ],
+  });
+};
+
+// ── .menu4 — MNI (Moonix Native Interface), a separate category command center ──
+handlers["menu4"] = async ({ sock, msg, jid, startTime }) => {
+  const text = `╭━━〔 MOONIX NATIVE INTERFACE 〕━━⬣\n┃ MENU 04 • MNI v1.0\n┃ STATUS : ONLINE\n┃ USER : ${msg.pushName || "User"}\n┃ RUNTIME : ${getRuntime(startTime)}\n┃ COMMANDS : ${require("./index").registry.size}\n╰━━━━━━━━━━━━━━━━━━━━⬣\n\nSelect a module to open its command space.`;
+  await sendButtons(sock, jid, msg, {
+    raw: true, image: bannerImage() || undefined, text,
+    footer: `MNI • ${BOT_NAME} | ${AUTHOR}`,
+    messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, list_title: "MNI • Modules", button_title: "Explore Moonix" } },
+    buttons: [
+      { text: "Explore Categories", sections: [{ title: "MOONIX MODULES", highlight: "MNI", rows: CATEGORIES.map((c) => ({ title: `${c.emoji} ${c.title}`, id: `${PREFIX}${c.cmd}` })).concat([{ title: "📚 ALL COMMANDS", id: `${PREFIX}menu2` }]) }] },
+      { text: "⚡ Quick Ping", id: `${PREFIX}ping` },
+      { text: "◈ Menu 03", id: `${PREFIX}menu3` },
+    ],
+  });
 };
 
 const exportsExtra = { buildMenu, CATEGORIES };

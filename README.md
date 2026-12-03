@@ -79,6 +79,8 @@ set `YTDLP_COOKIES` or `YTDLP_PROXY`. To support more sites yt-dlp knows (Twitte
 - `.menu` / `.help` — main menu: banner, bot stats and a **Select Menu Category** list (plus Join Channel and Owner buttons). This is the only message that looks forwarded from the channel.
 - `.toolsmenu .dlmenu .searchmenu .aimenu .mediamenu .groupmenu .channelmenu .gamemenu .ownermenu` — each category's own menu.
 - `.menu2` / `.allmenu` — every command at once. All menus are generated from the registered commands, so a new command shows up automatically.
+- `.menu3` — branded Native Flow menu with the custom MOONIX MD banner.
+- `.menu4` — MNI (Moonix Native Interface), the modular interactive category hub.
 
 ## Plugins included
 
