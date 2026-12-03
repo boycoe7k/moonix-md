@@ -12,6 +12,7 @@ const os = require("os");
 // .dlmenu .searchmenu ...  → each category's own menu (plain image + text, built from the registered commands)
 // .menu2 / .allmenu → every command in one go (the classic full menu)
 const CHANNEL_URL = `https://whatsapp.com/channel/${process.env.CHANNEL_INVITE_CODE || "0029VbBxPYN2kNFj3I1H1e0f"}`;
+const WEBSITE_URL = "https://mxbot.netfy.co.zw";
 
 // Usage hints shown next to a command name in the menus.
 const HINTS = {
@@ -103,8 +104,8 @@ handlers["menu"] = handlers["help"] = async ({ sock, msg, jid, startTime }) => {
     footer: `© ${BOT_NAME} By ${AUTHOR}`,
     image: bannerImage() || undefined,
     contextInfo: forward,
-    // same layout hints SubZero uses: first buttons in the thread, the rest folded into the "MENU ⋮" sheet
-    messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, divider_indices: [0, 1, 2], list_title: `${BOT_NAME} Menu`, button_title: "MENU ⋮" } },
+    // Keep two primary buttons in-thread; owner and website actions are grouped under Developer.
+    messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, divider_indices: [0, 1, 2], list_title: `${BOT_NAME} Menu`, button_title: "Developer" } },
     buttons: [
       {
         text: "Select Menu Category",
@@ -119,6 +120,7 @@ handlers["menu"] = handlers["help"] = async ({ sock, msg, jid, startTime }) => {
       },
       { text: "Join Channel", url: CHANNEL_URL },
       { text: "Owner", id: `${PREFIX}owner` },
+      { text: "View Website", url: WEBSITE_URL },
     ],
   });
 };

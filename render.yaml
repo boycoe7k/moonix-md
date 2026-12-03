@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: nexora-bot-mini
+    name: moonix-md
     runtime: node
     plan: free
     buildCommand: npm install
@@ -10,17 +10,17 @@ services:
       - key: OWNER_NUMBER
         sync: false
       - key: BOT_NAME
-        value: Moonix MD
+        value: MOONIX MD
       - key: AUTHOR
-        value: Boycoe-dev
+        value: Boycoe x Prime
       - key: PREFIX
         value: .
       - key: DASHBOARD_TOKEN
         sync: false
       - key: SESSION_ROOT
-        value: /tmp/nexora-sessions
+        value: /tmp/moonix-sessions
       - key: DATA_DIR
-        value: /tmp/nexora-data
+        value: /tmp/moonix-data
       - key: NEXA_VDL_API_KEY
         sync: false
       - key: MAX_FILE_SIZE_MB

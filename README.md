@@ -24,11 +24,10 @@ Render's Free web service has 512 MB RAM and 0.1 CPU. Free services can spin dow
 
 - `OWNER_NUMBER` — owner number, digits only with country code.
 - `DASHBOARD_TOKEN` — secret for protected admin endpoints.
-- `BOT_NAME` — bot name.
-- `AUTHOR` — developer name.
+- Menu branding is fixed as **MOONIX MD**, by **Boycoe x Prime**.
 - `PREFIX` — command prefix.
 - `SESSION_ROOT` — root directory for session folders.
-- `DATA_DIR` — where per-chat databases, saved stickers and boost jobs are stored (default `./data`, `/tmp/nexora-data` on Render).
+- `DATA_DIR` — where per-chat databases, saved stickers and boost jobs are stored (default `./data`, `/tmp/moonix-data` on Render).
 - `UNSPLASH_KEY`, `IMGBB_API_KEY`, `REMOVEBG_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY` — optional API keys.
 - `NEXA_VDL_API_KEY` — now only used by the temp-numbers and image/video editor services (downloads no longer use any API).
 - Downloader: `MAX_FILE_SIZE_MB`, `DL_CONCURRENCY`, `YTDLP_PATH`, `FFMPEG_PATH`, `YTDLP_COOKIES`, `YTDLP_PROXY` — see `.env.example`.

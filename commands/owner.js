@@ -7,10 +7,21 @@ const handlers = {};
 handlers["owner"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {
-    const ownerJid = `${OWNER}@s.whatsapp.net`;
+    const ownerNumber = (OWNER || "263781021754").replace(/\D/g, "");
+    const vcard = [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      `FN:${AUTHOR}`,
+      "ORG:MOONIX MD;Owner",
+      `TEL;type=CELL;type=VOICE;waid=${ownerNumber}:+${ownerNumber}`,
+      "URL:https://mxbot.netfy.co.zw",
+      "END:VCARD",
+    ].join("\n");
     await sock.sendMessage(jid, {
-      text: wrapCaption(`👑 *OWNER DETAILS*\n\n👤 *Name:* ${AUTHOR}\n📱 *Number:* +263 781 021 754\n🌐 *Site:* nexora.zone.id\n🛠️ *Role:* Developer and owner`),
-      mentions: [ownerJid],
+      text: wrapCaption(`👑 *OWNER DETAILS*\n\n👤 *Name:* ${AUTHOR}\n🌐 *Site:* https://mxbot.netfy.co.zw\n🛠️ *Role:* Developer and owner`),
+    }, { quoted: msg });
+    await sock.sendMessage(jid, {
+      contacts: { displayName: AUTHOR, contacts: [{ displayName: AUTHOR, vcard }] },
     }, { quoted: msg });
     return;
   }

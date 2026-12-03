@@ -3,7 +3,7 @@ require("dotenv").config();
 // Persistent bot data (per-chat settings, groups, users, stickers, boost jobs).
 // On Render Free the disk is ephemeral, like SESSION_ROOT — point DATA_DIR at a persistent disk to keep it.
 process.env.DATA_DIR = require("path").resolve(
-    process.env.DATA_DIR || (process.env.RENDER ? "/tmp/nexora-data" : "./data")
+    process.env.DATA_DIR || (process.env.RENDER ? "/tmp/moonix-data" : "./data")
 );
 
 const baileysBridge = require("./lib/baileys-bridge.js");
@@ -38,11 +38,11 @@ const { wrapSocket, isStale } = require("./src/antiban");
 const { wrapForward } = require("./src/forward");
 
 // ============================================================
-// NEXORA MULTI-SESSION CONFIG
+// MOONIX MD MULTI-SESSION CONFIG
 // ============================================================
 
-const BOT_NAME = process.env.BOT_NAME || "Moonix MD";
-const AUTHOR = process.env.AUTHOR || "Boycoe-dev";
+const BOT_NAME = "MOONIX MD";
+const AUTHOR = "Boycoe x Prime";
 const PREFIX = process.env.PREFIX || ".";
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_SESSIONS = 3;
@@ -58,7 +58,7 @@ const DASHBOARD_TOKEN = String(
 // later to a persistent storage location on a paid Render disk.
 const SESSION_ROOT = path.resolve(
     process.env.SESSION_ROOT ||
-    (process.env.RENDER ? "/tmp/nexora-sessions" : "./sessions")
+    (process.env.RENDER ? "/tmp/moonix-sessions" : "./sessions")
 );
 
 const DATA_ROOT = process.env.DATA_DIR;
@@ -782,7 +782,7 @@ function showBanner() {
         console.log(chalk.cyan(figlet.textSync("MOONIX MD", { horizontalLayout: "default" })));
     } catch {
         console.log(chalk.cyan("=============================="));
-        console.log(chalk.cyan("          NEXORA"));
+        console.log(chalk.cyan("         MOONIX MD"));
         console.log(chalk.cyan("=============================="));
     }
     console.log(chalk.gray(`${BOT_NAME} • ${AUTHOR} • max ${MAX_SESSIONS} sessions`));

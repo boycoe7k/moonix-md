@@ -1,5 +1,5 @@
 {
-  "name": "nexora-bot-mini",
+  "name": "moonix-md",
   "version": "1.3.0",
   "description": "Moonix MD - multi-session WhatsApp bot with pairing site and management tools",
   "main": "index.js",
@@ -33,9 +33,9 @@
     "bot",
     "baileys",
     "multi-device",
-    "nexora"
+    "moonix"
   ],
-  "author": "Boycoe-dev",
+  "author": "Boycoe x Prime",
   "license": "MIT",
   "engines": {
     "node": ">=20"
