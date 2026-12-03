@@ -39,7 +39,7 @@ handlers["news"] = async function (ctx) {
   }
 };
 
-const { generateWAMessageContent, proto } = require("@whiskeysockets/baileys");
+const { generateWAMessageContent, proto } = require("../lib/baileys-bridge.js");
 
 handlers["wiki"] = async ({ sock, msg, text }) => {
   if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}wiki <topic>`);

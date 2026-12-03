@@ -6,14 +6,13 @@ process.env.DATA_DIR = require("path").resolve(
     process.env.DATA_DIR || (process.env.RENDER ? "/tmp/nexora-data" : "./data")
 );
 
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason,
-    fetchLatestWaWebVersion,
-    Browsers,
-    proto
-} = require("@whiskeysockets/baileys");
+const baileysBridge = require("./lib/baileys-bridge.js");
+const makeWASocket = baileysBridge.default;
+const useMultiFileAuthState = (...args) => baileysBridge.loadBaileys().then((mod) => mod.useMultiFileAuthState(...args));
+const fetchLatestWaWebVersion = (...args) => baileysBridge.loadBaileys().then((mod) => (mod.fetchLatestWaWebVersion || mod.fetchLatestBaileysVersion)(...args));
+const DisconnectReason = baileysBridge.DisconnectReason;
+const Browsers = baileysBridge.Browsers;
+const proto = baileysBridge.proto;
 
 const P = require("pino");
 const { Boom } = require("@hapi/boom");
@@ -418,6 +417,8 @@ async function createSocket(state, pairingRequested = false) {
     const slot = state.slot;
     ensureSessionDir(slot);
 
+    // Baileys v7 is ESM-only; initialize it before creating this session.
+    await baileysBridge.loadBaileys();
     const { state: authState, saveCreds } = await useMultiFileAuthState(sessionDir(slot));
 
     let version;
@@ -596,8 +597,8 @@ async function handleGroupParticipants(state, update) {
     }
 }
 
-const REVOKE_PROTOCOL = proto?.Message?.ProtocolMessage?.Type?.REVOKE ?? 0;
-const REVOKE_STUB = proto?.WebMessageInfo?.StubType?.REVOKE ?? 1;
+const REVOKE_PROTOCOL = 0;
+const REVOKE_STUB = 1;
 
 async function handleStatusUpdate(state, msg) {
     const sock = state.sock;
