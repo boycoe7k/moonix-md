@@ -24,7 +24,7 @@ const qrcodeTerminal = require("qrcode-terminal");
 const QRCode = require("qrcode");
 const express = require("express");
 
-const { handleCommand } = require("./commands");
+let handleCommand;
 const { createDb } = require("./lib/db");
 const registry = require("./lib/registry");
 const { AntiDelete } = require("./lib/antidelete");
@@ -403,10 +403,6 @@ app.post("/api/admin/logout", requireDashboardToken, async (req, res) => {
     } catch (error) {
         return res.status(500).json({ success: false, error: error.message });
     }
-});
-
-app.listen(PORT, () => {
-    console.log(chalk.green(`🌐 Moonix MD pairing site running on port ${PORT}`));
 });
 
 // ============================================================
@@ -828,6 +824,11 @@ process.on("unhandledRejection", reason => console.error(chalk.red("❌ Unhandle
 // ============================================================
 
 (async () => {
+    await baileysBridge.loadBaileys();
+    ({ handleCommand } = require("./commands"));
+    app.listen(PORT, () => {
+        console.log(chalk.green(`🌐 Moonix MD pairing site running on port ${PORT}`));
+    });
     showBanner();
     await loadExistingSessions();
     console.log(chalk.green(`\n🚀 Moonix MD is ready. ${MAX_SESSIONS} session slots available.`));
