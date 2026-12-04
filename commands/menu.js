@@ -1,45 +1,49 @@
-// commands/menu.js — all MOONIX menus use one compact, plain-text list design.
-const { AUTHOR, BOT_NAME, PREFIX, getRuntime } = require("../lib/helpers");
+// commands/menu.js — MOONIX menu views with the shared compact header.
+const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, urlToBuffer, relayNative } = require("../lib/helpers");
+const { generateWAMessageContent, proto } = require("../lib/baileys-bridge.js");
+const fs = require("fs");
 const os = require("os");
+const sharp = require("sharp");
 
 const handlers = {};
+const CHANNEL_URL = `https://whatsapp.com/channel/${process.env.CHANNEL_INVITE_CODE || "0029VbBxPYN2kNFj3I1H1e0f"}`;
+const WEBSITE_URL = "https://mxbot.netfy.co.zw";
 const CATEGORIES = [
-  { cmd: "toolsmenu", title: "MAIN & TOOLS", sections: [["TOOLS", "tools"], ["TEMP NUMBERS", "temp"]], main: true },
-  { cmd: "dlmenu", title: "DOWNLOAD", sections: [["DOWNLOADS", "download"]] },
-  { cmd: "searchmenu", title: "SEARCH & SPORTS", sections: [["SEARCH", "search"], ["SPORTS (.f* .b* need APIMOVIE_KEY · .sn* free)", "sports"]] },
-  { cmd: "aimenu", title: "AI & VOICE", sections: [["VOICE & AI", "ai"]] },
-  { cmd: "mediamenu", title: "MEDIA", sections: [["IMAGE EDITOR", "imageeditor"], ["VIDEO EDITOR", "videoeditor"], ["MEDIA & STICKERS", "media"]] },
-  { cmd: "groupmenu", title: "GROUP & SETTINGS", sections: [["GROUP MANAGER (admins only)", "group"], ["SETTINGS (per chat)", "settings"]] },
-  { cmd: "channelmenu", title: "CHANNEL & STATUS", sections: [["CHANNEL", "channel"], ["GHOST STATUS", "ghost"]] },
-  { cmd: "gamemenu", title: "FUN & GAMES", sections: [["GAMES", "game"], ["FUN", "fun"]] },
-  { cmd: "ownermenu", title: "OWNER & BOOST", sections: [["OWNER", "owner"], ["BOOST (owner)", "boost"]] },
+  { cmd: "toolsmenu", title: "MAIN & TOOLS", emoji: "🛠", sections: [["🛠 TOOLS", "tools"], ["🔐 TEMP NUMBERS", "temp"]], main: true },
+  { cmd: "dlmenu", title: "DOWNLOAD", emoji: "📥", sections: [["📥 DOWNLOADS", "download"]] },
+  { cmd: "searchmenu", title: "SEARCH & SPORTS", emoji: "🔎", sections: [["🔎 SEARCH", "search"], ["⚽ SPORTS (.f* .b* need APIMOVIE_KEY · .sn* free)", "sports"]] },
+  { cmd: "aimenu", title: "AI & VOICE", emoji: "🤖", sections: [["🎙️ VOICE & AI", "ai"]] },
+  { cmd: "mediamenu", title: "MEDIA", emoji: "🎨", sections: [["🖼️ IMAGE EDITOR", "imageeditor"], ["🎬 VIDEO EDITOR", "videoeditor"], ["🎨 MEDIA & STICKERS", "media"]] },
+  { cmd: "groupmenu", title: "GROUP & SETTINGS", emoji: "👑", sections: [["👑 GROUP MANAGER (admins only)", "group"], ["⚙️ SETTINGS (per chat)", "settings"]] },
+  { cmd: "channelmenu", title: "CHANNEL & STATUS", emoji: "📣", sections: [["📣 CHANNEL", "channel"], ["👻 GHOST STATUS", "ghost"]] },
+  { cmd: "gamemenu", title: "FUN & GAMES", emoji: "🎮", sections: [["🎮 GAMES", "game"], ["😂 FUN", "fun"]] },
+  { cmd: "ownermenu", title: "OWNER & BOOST", emoji: "🚀", sections: [["👑 OWNER", "owner"], ["🚀 BOOST (owner)", "boost"]] },
 ];
-function sectionLines(file) {
-  const { modules } = require("./index");
-  const mod = modules[file];
-  if (!mod) return [];
-  return Object.keys(mod.commands || {}).map((name) => `${PREFIX}${name}`);
-}
 
-function cleanTitle(title) {
-  return String(title).replace(/\s*\([^)]*\)\s*/g, " ").trim();
+function sectionLines(file) {
+  const mod = require("./index").modules[file];
+  return mod ? Object.keys(mod.commands || {}).map((name) => `${PREFIX}${name}`) : [];
 }
-function listSection(title, lines) {
-  if (!lines.length) return "";
-  return `╭━━〔 ✧ ${cleanTitle(title)} ✧ 〕━━╮\n${lines.map((line) => `┃ ➤ ${line}`).join("\n")}\n╰━━━━━━━━━━━━━━━━━━━━╯`;
-}
-function fileSection(title, file) {
-  return listSection(title, sectionLines(file));
-}
-function menuIndex() {
-  const menuLines = [
-    `${PREFIX}menu`, `${PREFIX}help`,
-    `${PREFIX}menu2`, `${PREFIX}allmenu`,
+const box = (title, lines) => `╭━━〔 ${title} 〕━━⬣\n${lines.map((line) => `┃➤ ${line}`).join("\n")}\n╰━━━━━━━━━━━━━━━━━━━━⬣`;
+function mainSection() {
+  return box("🏠 MENUS", [
+    `${PREFIX}menu`, `${PREFIX}help`, `${PREFIX}menu2`, `${PREFIX}allmenu`,
     `${PREFIX}menu3`, `${PREFIX}menu4`, `${PREFIX}menu5`,
-    ...CATEGORIES.map((category) => `${PREFIX}${category.cmd}`),
-  ];
-  return listSection("⌂ MENUS", menuLines);
+    ...CATEGORIES.map((category) => `${PREFIX}${category.cmd}`), `${PREFIX}mainmenu`,
+  ]);
 }
+function sectionText(title, file) {
+  const heading = String(title).replace(/^[^A-Z0-9]+/i, "").replace(/\s*\([^)]*\)\s*/g, "").trim();
+  const lines = sectionLines(file).map((name) => `║ ⟡ ${name}`);
+  return lines.length ? `╔══〔 ✧ ${heading} ✧ 〕══◈\n${lines.join("\n")}\n╚━━━━━━━━━━━━━━━━━━━━◈` : "";
+}
+function categoryText(category) {
+  const blocks = [];
+  if (category.main) blocks.push(mainSection());
+  for (const [title, file] of category.sections) blocks.push(sectionText(title, file));
+  return blocks.filter(Boolean).join("\n\n");
+}
+const categoryCount = (category) => category.sections.reduce((n, [, file]) => n + sectionLines(file).length, 0);
 
 function header(pushName, runtime) {
   const { registry } = require("./index");
@@ -56,41 +60,109 @@ function header(pushName, runtime) {
 ┃ ◈ COMMANDS : ${registry.size}
 ╰━━━━━━━━━━━━━━━━━━━━╯`;
 }
+function commandCenter() {
+  return `✧ SELECT A CATEGORY ✧\n\n╭───────────────────────╮\n│   ✦ MOONIX ECOSYSTEM  │\n╰───────────────────────╯`;
+}
 function menuFooter() {
   return `© ${BOT_NAME} • ${AUTHOR.replace(/ x /g, " × ").toUpperCase()}`;
 }
-
-function allSections() {
-  const sections = [menuIndex()];
-  for (const category of CATEGORIES) {
-    if (category.main) sections.push(...category.sections.map(([title, file]) => fileSection(title, file)));
-    else sections.push(...category.sections.map(([title, file]) => fileSection(title, file)));
-  }
-  return sections.filter(Boolean).join("\n\n");
-}
 function buildMenu(pushName, runtime) {
-  return `${header(pushName, runtime)}\n\n✧ SELECT A CATEGORY ✧\n\n╭───────────────────────╮\n│   ✦ MOONIX ECOSYSTEM  │\n╰───────────────────────╯\n\n${allSections()}\n\n${menuFooter()}`;
+  return `${header(pushName, runtime)}\n\n${commandCenter()}\n\n${CATEGORIES.map(categoryText).join("\n\n")}\n\n${menuFooter()}`;
 }
-function buildCategoryMenu(pushName, runtime, category) {
-  const body = [
-    ...(category.main ? [menuIndex()] : []),
-    ...category.sections.map(([title, file]) => fileSection(title, file)),
-  ].filter(Boolean).join("\n\n");
-  return `${header(pushName, runtime)}\n\n✧ ${category.title} ✧\n\n${body}\n\n${menuFooter()}`;
-}
-async function sendPlain(sock, msg, text) {
-  return sock.sendMessage(msg.key.remoteJid, { text }, { quoted: msg });
-}
+const bannerImage = () => { try { return fs.readFileSync(MENU_IMAGE_PATH); } catch { return null; } };
 
-// Every menu alias returns the same full text list. No image, forwarded context,
-// button payload, dropdown, carousel, or separate menu presentation is sent.
-const sendFullMenu = async ({ sock, msg, startTime }) =>
-  sendPlain(sock, msg, buildMenu(msg.pushName || "User", getRuntime(startTime)));
-handlers.menu = handlers.help = handlers.menu2 = handlers.allmenu = handlers.menu3 = handlers.menu4 = handlers.menu5 = sendFullMenu;
+// Main menu: retain the banner and interactive category picker.
+handlers.menu = handlers.help = async ({ sock, msg, jid, startTime }) => {
+  const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}`;
+  await sendButtons(sock, jid, msg, {
+    raw: true, text, footer: menuFooter(), image: bannerImage() || undefined,
+    messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, divider_indices: [0, 1, 2], list_title: `${BOT_NAME} Menu`, button_title: "Developer" } },
+    buttons: [
+      { text: "Select Menu Category", sections: [{ title: "Choose A Category", highlight: BOT_NAME.toUpperCase(), rows: [
+        ...CATEGORIES.map((category) => ({ title: `◈ ${category.title}`, description: `${categoryCount(category)} commands`, id: `${PREFIX}${category.cmd}` })),
+        { title: "◈ ALL MENU", description: `${require("./index").registry.size} commands`, id: `${PREFIX}allmenu` },
+      ] }] },
+      { text: "Join Channel", url: CHANNEL_URL },
+      { text: "Owner", id: `${PREFIX}owner` },
+      { text: "View Website", url: WEBSITE_URL },
+    ],
+  });
+};
+
+async function sendPlain(sock, msg, jid, text) {
+  const image = bannerImage();
+  if (image) return sendButtons(sock, jid, msg, { raw: true, image, text, footer: menuFooter(), buttons: [{ text: "Main Menu", id: `${PREFIX}menu` }] });
+  return sock.sendMessage(jid, { text }, { quoted: msg });
+}
 for (const category of CATEGORIES) {
-  handlers[category.cmd] = async ({ sock, msg, startTime }) =>
-    sendPlain(sock, msg, buildCategoryMenu(msg.pushName || "User", getRuntime(startTime), category));
+  handlers[category.cmd] = async ({ sock, msg, jid, startTime }) => {
+    const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}\n\n╭━━〔 ${category.emoji} ${category.title} 〕━━╮\n┃ Use ${PREFIX}menu to return\n╰━━━━━━━━━━━━━━━━━━━━━━━╯\n\n${categoryText(category)}\n\n${menuFooter()}`;
+    await sendPlain(sock, msg, jid, text);
+  };
 }
 handlers.mainmenu = handlers[CATEGORIES[0].cmd];
+handlers.menu2 = handlers.allmenu = async ({ sock, msg, jid, startTime }) =>
+  sendPlain(sock, msg, jid, buildMenu(msg.pushName || "User", getRuntime(startTime)));
+
+// Menu 03 keeps its profile card, banner, and quick-action buttons.
+const MENU3_IMAGE_URL = "https://i.ibb.co/QF03Xdzf/file-00000000a59481f5b6f81aca807fcb20.png";
+handlers.menu3 = async ({ sock, msg, jid, startTime }) => {
+  let image = bannerImage();
+  try { image = await sharp(await urlToBuffer(MENU3_IMAGE_URL, { timeout: 25000 })).resize(1280, 720, { fit: "cover", position: "centre" }).jpeg({ quality: 88 }).toBuffer(); }
+  catch (err) { console.warn("[menu3] Remote banner unavailable; using local menu image:", err.message); }
+  const runtime = getRuntime(startTime);
+  const text = `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\n『 BOT INFO 』\n◦ Name : ${BOT_NAME}\n◦ Owner : ${AUTHOR}\n◦ Version : ${require("../package.json").version}\n◦ Mode : Public\n◦ Prefix : ${PREFIX}\n◦ Runtime : NodeJS (${runtime})\n◦ Library : Baileys\n◦ Commands : ${require("./index").registry.size}\n\n${menuFooter()}`;
+  await sendButtons(sock, jid, msg, { raw: true, image: image || undefined, text, footer: menuFooter(), buttons: [
+    { text: "▢ MOONIX MD", copyCode: `${BOT_NAME} | ${PREFIX}menu`, id: "copy_moonix_tag" },
+    { text: "↶ 📂 Categories", id: `${PREFIX}menu` },
+    { text: "↶ 📌 Ping", id: `${PREFIX}ping` },
+  ] });
+};
+
+// Menu 04 retains its native category picker and image.
+handlers.menu4 = async ({ sock, msg, jid, startTime }) => {
+  const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}\n\n╭━━〔 MOONIX NATIVE INTERFACE 〕━━╮\n┃ MENU 04 • MNI v1.0\n╰━━━━━━━━━━━━━━━━━━━━━━━╯\n\nSelect a module to open its command space.`;
+  await sendButtons(sock, jid, msg, { raw: true, image: bannerImage() || undefined, text, footer: menuFooter(),
+    messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, list_title: "MNI • Modules", button_title: "Explore Moonix" } },
+    buttons: [
+      { text: "Explore Categories", sections: [{ title: "MOONIX MODULES", highlight: "MNI", rows: CATEGORIES.map((category) => ({ title: `${category.emoji} ${category.title}`, id: `${PREFIX}${category.cmd}` })).concat([{ title: "📚 ALL COMMANDS", id: `${PREFIX}menu2` }]) }] },
+      { text: "⚡ Quick Ping", id: `${PREFIX}ping` },
+      { text: "◈ Menu 03", id: `${PREFIX}menu3` },
+    ],
+  });
+};
+
+// Menu 05 retains the swipeable category carousel.
+handlers.menu5 = async ({ sock, msg, jid, startTime }) => {
+  const IM = proto.Message.InteractiveMessage;
+  const image = bannerImage();
+  const runtime = getRuntime(startTime);
+  let imageMessage = null;
+  if (image) {
+    try { imageMessage = (await generateWAMessageContent({ image }, { upload: sock.waUploadToServer })).imageMessage; }
+    catch (err) { console.warn("[menu5] Banner upload failed:", err.message); }
+  }
+  const cards = CATEGORIES.map((category) => ({
+    header: imageMessage ? IM.Header.create({ hasMediaAttachment: true, imageMessage }) : IM.Header.create({ title: `MOONIX • ${category.title}`, hasMediaAttachment: false }),
+    body: IM.Body.create({ text: `${category.emoji} ${category.title}\n\n${categoryCount(category)} commands available.\nTap below to explore this category.` }),
+    footer: IM.Footer.create({ text: `${BOT_NAME} • MENU 05` }),
+    nativeFlowMessage: IM.NativeFlowMessage.create({ buttons: [{ name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "OPEN CATEGORY", id: `${PREFIX}${category.cmd}` }) }] }),
+  }));
+  const carousel = IM.CarouselMessage.create({ cards: cards.slice(0, 10), messageVersion: 1 });
+  try {
+    await relayNative(sock, jid, msg, IM.create({
+      body: IM.Body.create({ text: `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\nSwipe left or right to browse ${cards.length} categories.` }),
+      footer: IM.Footer.create({ text: menuFooter() }),
+      header: IM.Header.create({ title: "MOONIX CATEGORY CAROUSEL", hasMediaAttachment: false }),
+      carouselMessage: carousel,
+    }));
+  } catch (err) {
+    console.warn("[menu5] Carousel unavailable; using category list:", err.message);
+    await sendButtons(sock, jid, msg, { raw: true, image: image || undefined,
+      text: `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\nCarousel unavailable on this WhatsApp client. Choose a category below.`,
+      footer: menuFooter(), buttons: [{ text: "Browse Categories", sections: [{ title: "MOONIX CATEGORIES", rows: CATEGORIES.map((category) => ({ title: `${category.emoji} ${category.title}`, id: `${PREFIX}${category.cmd}` })) }] }],
+    });
+  }
+};
 
 module.exports = { category: "menu", commands: handlers, buttons: [], buildMenu, CATEGORIES };
