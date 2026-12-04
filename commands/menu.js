@@ -77,19 +77,32 @@ function header(pushName, runtime) {
   const { registry } = require("./index");
   const used = Math.round(process.memoryUsage().rss / 1048576);
   const total = Math.round(os.totalmem() / 1048576);
-  return `╭━〔${BOT_NAME}〕━⬣
-┃ [] STATUS   : ONLINE
-┃ [] RUNTIME  : ${runtime}
-┃ [] USER     : ${pushName}
-┃ [] DEV      : ${AUTHOR}
-┃ [] PREFIX   : ${PREFIX}
-┃ [] RAM      : ${used}MB / ${total}MB
-┃ [] COMMANDS : ${registry.size}
-╰━━━━━━━━━━━━━━━━━━━━⬣`;
+  return `╭━━〔 ✧ ${BOT_NAME} ✧ 〕━━╮
+┃
+┃  ⌬ SYSTEM     : ONLINE
+┃  ⌬ SESSION    : ${runtime}
+┃  ⌬ OPERATOR   : ${pushName}
+┃  ⌬ DEVELOPER  : ${AUTHOR.replace(/ x /g, " × ")}
+┃  ⌬ PREFIX     : ${PREFIX}
+┃
+┣━━━〔 SYSTEM METRICS 〕━━━
+┃
+┃  ◈ RAM        : ${used}MB / ${total}MB
+┃  ◈ COMMANDS   : ${registry.size}
+┃
+╰━━━━━━━━━━━━━━━━━━━━━━━╯`;
+}
+
+function commandCenter() {
+  return `    ⟡ YOUR COMMAND CENTER ⟡\n\n       SELECT A CATEGORY\n\n╭───────────────────────╮\n│   ✦ MOONIX ECOSYSTEM  │\n╰───────────────────────╯`;
+}
+
+function menuFooter() {
+  return `© ${BOT_NAME} • ${AUTHOR.replace(/ x /g, " × ").toUpperCase()}`;
 }
 
 function buildMenu(pushName, runtime) {
-  return `${header(pushName, runtime)}\n\n${CATEGORIES.map(categoryText).join("\n\n")}\n\n_"${BOT_NAME} By ${AUTHOR}"_`;
+  return `${header(pushName, runtime)}\n\n${commandCenter()}\n\n${CATEGORIES.map(categoryText).join("\n\n")}\n\n${menuFooter()}`;
 }
 
 const bannerImage = () => { try { return fs.readFileSync(MENU_IMAGE_PATH); } catch { return null; } };
@@ -97,11 +110,11 @@ const bannerImage = () => { try { return fs.readFileSync(MENU_IMAGE_PATH); } cat
 // ── .menu / .help — the ONLY message dressed up as forwarded from the channel ──
 handlers["menu"] = handlers["help"] = async ({ sock, msg, jid, startTime }) => {
   const forward = sock.forwardContext ? await sock.forwardContext() : undefined;
-  const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n◈ Pick a category below`;
+  const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}`;
   await sendButtons(sock, jid, msg, {
     raw: true,
     text,
-    footer: `© ${BOT_NAME} By ${AUTHOR}`,
+    footer: menuFooter(),
     image: bannerImage() || undefined,
     contextInfo: forward,
     // Keep two primary buttons in-thread; owner and website actions are grouped under Developer.
@@ -131,15 +144,15 @@ async function sendPlain(sock, msg, jid, text) {
   // Interactive messages carry the banner and the complete menu text together.
   if (img) {
     return sendButtons(sock, jid, msg, {
-      raw: true, image: img, text, footer: `© ${BOT_NAME} By ${AUTHOR}`,
+      raw: true, image: img, text, footer: menuFooter(),
       buttons: [{ text: "Main Menu", id: `${PREFIX}menu` }],
     });
   }
   return sock.sendMessage(jid, { text }, { quoted: msg });
 }
 for (const cat of CATEGORIES) {
-  handlers[cat.cmd] = async ({ sock, msg, jid }) => {
-    const text = `╭━〔 ${cat.emoji} ${cat.title} 〕━⬣\n┃ Use ${PREFIX}menu to go back\n╰━━━━━━━━━━━━━━━━━━━━⬣\n\n${categoryText(cat)}\n\n_"${BOT_NAME} By ${AUTHOR}"_`;
+  handlers[cat.cmd] = async ({ sock, msg, jid, startTime }) => {
+    const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}\n\n╭━━〔 ${cat.emoji} ${cat.title} 〕━━╮\n┃ Use ${PREFIX}menu to return\n╰━━━━━━━━━━━━━━━━━━━━━━━╯\n\n${categoryText(cat)}\n\n${menuFooter()}`;
     await sendPlain(sock, msg, jid, text);
   };
 }
@@ -162,7 +175,11 @@ handlers["menu3"] = async ({ sock, msg, jid, startTime }) => {
 
   const runtime = getRuntime(startTime);
   const greeting = `Hello ${msg.pushName || "User"}!`;
-  const text = `MOONIX MD
+  const text = `${header(msg.pushName || "User", runtime)}
+
+${commandCenter()}
+
+MOONIX MD
 
 ${greeting}
 
@@ -176,13 +193,13 @@ ${greeting}
 ◦ Library : Baileys
 ◦ Commands : ${require("./index").registry.size}
 
-© 2026 ${BOT_NAME} By ${AUTHOR}`;
+${menuFooter()}`;
 
   await sendButtons(sock, jid, msg, {
     raw: true,
     image: image || undefined,
     text,
-    footer: `© ${BOT_NAME} By ${AUTHOR}`,
+    footer: menuFooter(),
     buttons: [
       { text: "▢ MOONIX MD", copyCode: `${BOT_NAME} | ${PREFIX}menu`, id: "copy_moonix_tag" },
       { text: "↶ 📂 Categories", id: `${PREFIX}menu` },
@@ -193,10 +210,10 @@ ${greeting}
 
 // ── .menu4 — MNI (Moonix Native Interface), a separate category command center ──
 handlers["menu4"] = async ({ sock, msg, jid, startTime }) => {
-  const text = `╭━━〔 MOONIX NATIVE INTERFACE 〕━━⬣\n┃ MENU 04 • MNI v1.0\n┃ STATUS : ONLINE\n┃ USER : ${msg.pushName || "User"}\n┃ RUNTIME : ${getRuntime(startTime)}\n┃ COMMANDS : ${require("./index").registry.size}\n╰━━━━━━━━━━━━━━━━━━━━⬣\n\nSelect a module to open its command space.`;
+  const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}\n\n╭━━〔 MOONIX NATIVE INTERFACE 〕━━╮\n┃ MENU 04 • MNI v1.0\n╰━━━━━━━━━━━━━━━━━━━━━━━╯\n\nSelect a module to open its command space.`;
   await sendButtons(sock, jid, msg, {
     raw: true, image: bannerImage() || undefined, text,
-    footer: `MNI • ${BOT_NAME} | ${AUTHOR}`,
+    footer: menuFooter(),
     messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, list_title: "MNI • Modules", button_title: "Explore Moonix" } },
     buttons: [
       { text: "Explore Categories", sections: [{ title: "MOONIX MODULES", highlight: "MNI", rows: CATEGORIES.map((c) => ({ title: `${c.emoji} ${c.title}`, id: `${PREFIX}${c.cmd}` })).concat([{ title: "📚 ALL COMMANDS", id: `${PREFIX}menu2` }]) }] },
@@ -247,8 +264,8 @@ handlers["menu5"] = async ({ sock, msg, jid, startTime }) => {
   const carousel = IM.CarouselMessage.create({ cards: cards.slice(0, 10), messageVersion: 1 });
   try {
     await relayNative(sock, jid, msg, IM.create({
-      body: IM.Body.create({ text: `MOONIX MD • CATEGORY EXPLORER\nSwipe left or right to browse ${cards.length} categories.\nRuntime: ${runtime}` }),
-      footer: IM.Footer.create({ text: `MENU 05 • CAROUSEL | ${AUTHOR}` }),
+      body: IM.Body.create({ text: `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\nSwipe left or right to browse ${cards.length} categories.` }),
+      footer: IM.Footer.create({ text: menuFooter() }),
       header: IM.Header.create({ title: "MOONIX CATEGORY CAROUSEL", hasMediaAttachment: false }),
       carouselMessage: carousel,
     }));
@@ -256,8 +273,8 @@ handlers["menu5"] = async ({ sock, msg, jid, startTime }) => {
     console.warn("[menu5] Carousel unavailable; using category list:", err.message);
     await sendButtons(sock, jid, msg, {
       raw: true,
-      text: `MOONIX MD • CATEGORY EXPLORER\nSwipeable carousel is unavailable on this WhatsApp/Baileys client. Use this category picker instead.\nRuntime: ${runtime}`,
-      footer: `MENU 05 • ${AUTHOR}`,
+      text: `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\nSwipeable carousel is unavailable on this WhatsApp/Baileys client. Use this category picker instead.`,
+      footer: menuFooter(),
       buttons: [{
         text: "Browse Categories",
         sections: [{
