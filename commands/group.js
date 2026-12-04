@@ -1,12 +1,13 @@
 // commands/group.js — group commands (split out of the old commands.js).
-const { OWNER, PREFIX, getContextInfo, getSender, numberOfJid, reply, requireGroupAdmin, wrapCaption } = require("../lib/helpers");
+const { OWNER, PREFIX, getContextInfo, getSender, numberOfJid, reply, requireGroupAdmin, wrapCaption, sendButtons } = require("../lib/helpers");
 const { runVideoOp } = require("../lib/editor");
 const KICKALL_DELAY_MS = parseInt(process.env.KICKALL_DELAY_MS || "4000", 10);
 
 // Tracks an in-progress .kickall per group so .kill can interrupt it between
 // removals. Spacing removals out (KICKALL_DELAY_MS) avoids a burst of
 // group-removal actions that can get the bot's WhatsApp account flagged.
-const activeKicks = new Map(); // jid -> { cancelled: boolean, removed: number, total: number }
+const activeKicks = new Map(); // jid -> { cancelled, removed, total }
+const pendingKicks = new Map(); // token -> { jid, targets, requester, createdAt }
 
 const handlers = {};
 
@@ -38,53 +39,44 @@ handlers["add"] = async function (ctx) {
   }
 };
 
-handlers["kickall"] = async function (ctx) {
-  const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
-  {
-    if (!isGroup) return reply(sock, msg, "❌ *Groups only!*");
-    const check = await requireGroupAdmin(sock, msg, jid);
-    if (!check.ok) return reply(sock, msg, check.error);
-
-    const botNum = sock.user?.id?.split(":")[0];
-    const targets = check.meta.participants.filter(
-      (p) => !p.admin && p.id.split("@")[0] !== botNum && p.id.split("@")[0] !== OWNER
-    );
-
-    if (targets.length === 0) return reply(sock, msg, "✅ *Nothing to do* — no removable (non-admin) members.");
-
-    if (text.trim().toLowerCase() !== "confirm") {
-      return reply(
-        sock, msg,
-        `⚠️ *This will remove ${targets.length} member(s) from the group*, one every ${KICKALL_DELAY_MS / 1000}s (admins, the bot, and the owner are skipped).\n\n` +
-        `Run \`${PREFIX}kickall confirm\` to proceed.\n` +
-        `Run \`${PREFIX}kill\` at any time to stop it mid-way.`
-      );
-    }
-
-    if (activeKicks.has(jid)) return reply(sock, msg, `⚠️ *A kick process is already running in this group.* Use \`${PREFIX}kill\` to stop it first.`);
-
-    const state = { cancelled: false, removed: 0, total: targets.length };
-    activeKicks.set(jid, state);
-    await reply(sock, msg, `🚀 *Starting removal of ${targets.length} member(s)...* Use \`${PREFIX}kill\` to stop.`);
-
-    for (const p of targets) {
-      if (state.cancelled) break;
-      try {
-        await sock.groupParticipantsUpdate(jid, [p.id], "remove");
-        state.removed++;
-      } catch (err) {
-        console.error(`kickall: failed to remove ${p.id}:`, err.message);
-      }
-      if (state.cancelled) break;
-      await new Promise((r) => setTimeout(r, KICKALL_DELAY_MS));
-    }
-
-    activeKicks.delete(jid);
-    reply(sock, msg, state.cancelled
-      ? `🛑 *Stopped.* Removed ${state.removed}/${state.total} before being killed.`
-      : `✅ *Done.* Removed ${state.removed}/${state.total} member(s).`);
-    return;
+async function runKickProcess(sock, jid, msg, targets) {
+  if (activeKicks.has(jid)) return reply(sock, msg, `⚠️ *A kick process is already running in this group.* Use \`${PREFIX}kill\` to stop it first.`);
+  const state = { cancelled: false, removed: 0, total: targets.length };
+  activeKicks.set(jid, state);
+  await reply(sock, msg, `🚀 *Starting the confirmed removal of ${targets.length} member(s).* Use \`${PREFIX}kill\` to stop.`);
+  for (const p of targets) {
+    if (state.cancelled) break;
+    try { await sock.groupParticipantsUpdate(jid, [p.id], "remove"); state.removed++; }
+    catch (err) { console.error(`kickall: failed to remove ${p.id}:`, err.message); }
+    if (state.cancelled) break;
+    await new Promise((r) => setTimeout(r, KICKALL_DELAY_MS));
   }
+  activeKicks.delete(jid);
+  await reply(sock, msg, state.cancelled
+    ? `🛑 *Stopped.* Removed ${state.removed}/${state.total} before cancellation.`
+    : `✅ *Done.* Removed ${state.removed}/${state.total} member(s).`);
+}
+
+handlers["kickall"] = async function (ctx) {
+  const { sock, msg, jid, isGroup } = ctx;
+  if (!isGroup) return reply(sock, msg, "❌ *Groups only!*");
+  const check = await requireGroupAdmin(sock, msg, jid);
+  if (!check.ok) return reply(sock, msg, check.error);
+  if (activeKicks.has(jid)) return reply(sock, msg, `⚠️ *A kick process is already running.* Use \`${PREFIX}kill\` to stop it.`);
+  const botNum = sock.user?.id?.split(":")[0];
+  const targets = check.meta.participants.filter((p) => !p.admin && p.id.split("@")[0] !== botNum && p.id.split("@")[0] !== OWNER);
+  if (!targets.length) return reply(sock, msg, "✅ *No removable non-admin members found.*");
+  const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  pendingKicks.set(token, { jid, targets, requester: getSender(msg), createdAt: Date.now() });
+  // Expire stale confirmations automatically.
+  setTimeout(() => pendingKicks.delete(token), 2 * 60 * 1000).unref?.();
+  await sendButtons(sock, jid, msg, {
+    text: `⚠️ *KICKALL CONFIRMATION*\n\nThis will remove *${targets.length} non-admin member(s)*. Group admins, the bot, and the owner are excluded.\n\nDo you want to continue?`,
+    buttons: [
+      { text: "✅ Confirm", id: `kickall_confirm:${token}` },
+      { text: "✖ Cancel", id: `kickall_cancel:${token}` },
+    ],
+  });
 };
 
 handlers["kill"] = async function (ctx) {
@@ -291,7 +283,9 @@ const processRequests = (action) => async ({ sock, msg, jid, isGroup, isOwner, p
   }
 };
 handlers["accept"] = processRequests("approve");
+handlers["acceptall"] = async (ctx) => { ctx.text = "all"; ctx.parts = ["all"]; return processRequests("approve")(ctx); };
 handlers["reject"] = processRequests("reject");
+handlers["rejectedall"] = async (ctx) => { ctx.text = "all"; ctx.parts = ["all"]; return processRequests("reject")(ctx); };
 
 // .meta — watch a group's admin/settings changes (-add / -remove); works in a group, or in DM with a group JID
 handlers["meta"] = async ({ sock, msg, jid, isGroup, isOwner, parts, session }) => {
@@ -317,8 +311,85 @@ handlers["meta"] = async ({ sock, msg, jid, isGroup, isOwner, parts, session }) 
   return reply(sock, msg, `✅ *Stopped watching* ${targetJid}.`);
 };
 
+
+// Shared chat theme / wallpaper aliases.
+handlers["theme"] = (ctx) => chatThemeLib.run(ctx, "btheme");
+handlers["wallpaper"] = (ctx) => chatThemeLib.run(ctx, "wtheme");
+
+// WhatsApp disappearing messages. Durations accepted by groupToggleEphemeral: 0, 86400, 604800, 7776000.
+handlers["vanish"] = handlers["disappear"] = async (ctx) => {
+  const { sock, msg, jid, isGroup, text } = ctx;
+  if (!isGroup) return reply(sock, msg, "❌ *Use this command in a group.*");
+  const check = await requireGroupAdmin(sock, msg, jid);
+  if (!check.ok) return reply(sock, msg, check.error);
+  const value = (text || "24h").trim().toLowerCase();
+  const durations = { off: 0, "24h": 86400, "7d": 604800, "90d": 7776000 };
+  if (!(value in durations)) return reply(sock, msg, `Usage: ${PREFIX}vanish <off|24h|7d|90d>`);
+  try {
+    if (typeof sock.groupToggleEphemeral !== "function") throw new Error("This Baileys build does not expose groupToggleEphemeral.");
+    await sock.groupToggleEphemeral(jid, durations[value]);
+    return reply(sock, msg, value === "off" ? "✅ *Disappearing messages disabled.*" : `✅ *Disappearing messages set to ${value}.*`);
+  } catch (err) { return reply(sock, msg, `❌ *Couldn't update disappearing messages:* ${err.message}`); }
+};
+
+// WhatsApp does not provide a silent per-message after-read deletion API. Deleting for everyone
+// always leaves WhatsApp's deleted-message placeholder, so this command explains the limitation.
+handlers["afterread"] = async ({ sock, msg }) => reply(sock, msg,
+  "ℹ️ *After-read auto-delete isn't supported by WhatsApp/Baileys.*\n\nDeleting a message for everyone always displays WhatsApp's deleted-message notice. MOONIX won't pretend it can remove that notice. Use .vanish 24h / 7d / 90d for supported disappearing messages.");
+
+// Random, non-romantic group pairing game. Each member may be selected up to the configured limit.
+handlers["pair"] = async (ctx) => {
+  const { sock, msg, jid, isGroup, db, isOwner, text } = ctx;
+  if (!isGroup) return reply(sock, msg, "❌ *Pair is available in groups only.*");
+  const group = db.group(jid);
+  const limit = Math.max(1, Math.min(100, Number(group.pairLimit || 10)));
+  const meta = await sock.groupMetadata(jid);
+  const counts = group.pairCounts || {};
+  const eligible = meta.participants.map(p => p.id).filter(id => id && !id.endsWith("@lid") && Number(counts[id] || 0) < limit);
+  if (eligible.length < 2) return reply(sock, msg, `❌ *Not enough eligible members.* Pair limit: ${limit}.`);
+  const first = eligible[Math.floor(Math.random() * eligible.length)];
+  const others = eligible.filter(id => id !== first);
+  const second = others[Math.floor(Math.random() * others.length)];
+  counts[first] = Number(counts[first] || 0) + 1;
+  counts[second] = Number(counts[second] || 0) + 1;
+  db.touchGroup(jid, { pairCounts: counts });
+  return sock.sendMessage(jid, { text: `🎲 *MOONIX RANDOM PAIR*\n\n@${numberOfJid(first)}  ×  @${numberOfJid(second)}\n\nPair count: ${counts[first]}/${limit} · ${counts[second]}/${limit}`, mentions: [first, second] }, { quoted: msg });
+};
+
+// Owner-only pair limit control for this group.
+handlers["pairlimit"] = async ({ sock, msg, jid, isGroup, isOwner, text, db }) => {
+  if (!isOwner) return reply(sock, msg, "❌ *Owner only.*");
+  if (!isGroup) return reply(sock, msg, `Usage in a group: ${PREFIX}pairlimit 10`);
+  const n = Number(text);
+  if (!Number.isInteger(n) || n < 1 || n > 100) return reply(sock, msg, `Current limit: ${db.group(jid).pairLimit || 10}\nUsage: ${PREFIX}pairlimit <1-100>`);
+  db.touchGroup(jid, { pairLimit: n, pairCounts: {} });
+  return reply(sock, msg, `✅ *Pair limit set to ${n} per member.* Pair counters have been reset.`);
+};
+
+const kickButtons = [
+  { prefix: "kickall_confirm:", run: async (ctx, id) => {
+    const token = id.slice("kickall_confirm:".length), pending = pendingKicks.get(token);
+    if (!pending || pending.jid !== ctx.jid) return reply(ctx.sock, ctx.msg, "⌛ *This confirmation expired or is invalid.* Run .kickall again.");
+    const check = await requireGroupAdmin(ctx.sock, ctx.msg, ctx.jid);
+    if (!check.ok) return reply(ctx.sock, ctx.msg, check.error);
+    if (getSender(ctx.msg) !== pending.requester && !ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ *Only the requester or bot owner can confirm this action.*");
+    pendingKicks.delete(token);
+    const current = new Set(check.meta.participants.filter(p => !p.admin).map(p => p.id));
+    const targets = pending.targets.filter(p => current.has(p.id));
+    if (!targets.length) return reply(ctx.sock, ctx.msg, "ℹ️ *No eligible members remain to remove.*");
+    return runKickProcess(ctx.sock, ctx.jid, ctx.msg, targets);
+  }},
+  { prefix: "kickall_cancel:", run: async (ctx, id) => {
+    const token = id.slice("kickall_cancel:".length), pending = pendingKicks.get(token);
+    if (!pending || pending.jid !== ctx.jid) return reply(ctx.sock, ctx.msg, "⌛ *This confirmation expired or is invalid.*");
+    if (getSender(ctx.msg) !== pending.requester && !ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ *Only the requester or bot owner can cancel this action.*");
+    pendingKicks.delete(token);
+    return reply(ctx.sock, ctx.msg, "✖ *Kickall cancelled. No members were removed.*");
+  }},
+];
+
 module.exports = Object.assign({
   category: "group",
   commands: handlers,
-  buttons: (typeof buttons === "undefined" ? [] : buttons),
+  buttons: kickButtons,
 }, typeof exportsExtra === "undefined" ? {} : exportsExtra);

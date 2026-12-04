@@ -81,6 +81,76 @@ handlers["setbotpp"] = async ({ sock, msg }) => {
   }
 };
 
+
+// Additional owner utilities (all owner-gated).
+const ownerOnly = (ctx) => Boolean(ctx.isOwner || isOwnerMsg(ctx.msg));
+handlers["uptime"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  const sec = Math.floor(process.uptime());
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return reply(ctx.sock, ctx.msg, `⏱️ *MOONIX UPTIME*\n\n${h}h ${m}m ${s}s`);
+};
+handlers["botstats"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  let groups = 0; try { groups = Object.keys(await ctx.sock.groupFetchAllParticipating()).length; } catch {}
+  const users = ctx.session.db.users.keys().length;
+  return reply(ctx.sock, ctx.msg, `📊 *MOONIX STATS*\n\n• Version: ${require("../package.json").version}\n• Session: ${ctx.session.slot ?? "active"}\n• Groups: ${groups}\n• Tracked users: ${users}\n• Node: ${process.version}\n• Uptime: ${Math.floor(process.uptime())}s`);
+};
+handlers["listgroups"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  try {
+    const groups = Object.values(await ctx.sock.groupFetchAllParticipating());
+    if (!groups.length) return reply(ctx.sock, ctx.msg, "No groups joined.");
+    const lines = groups.map((g, i) => `${i + 1}. ${g.subject || "Unnamed group"} · ${g.participants?.length || 0} members`);
+    return reply(ctx.sock, ctx.msg, `📂 *JOINED GROUPS (${groups.length})*\n\n${lines.join("\n")}`);
+  } catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
+};
+handlers["groupcount"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  try { const groups = await ctx.sock.groupFetchAllParticipating(); return reply(ctx.sock, ctx.msg, `👥 *Groups joined:* ${Object.keys(groups).length}`); }
+  catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
+};
+handlers["usercount"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  return reply(ctx.sock, ctx.msg, `👤 *Tracked users:* ${ctx.session.db.users.keys().length}`);
+};
+handlers["sessioninfo"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  return reply(ctx.sock, ctx.msg, `🔌 *SESSION INFO*\n\n• Slot: ${ctx.session.slot ?? "active"}\n• Connection: ${ctx.sock.ws?.readyState === 1 ? "Open" : "Connected/initializing"}\n• Uptime: ${Math.floor(process.uptime())}s`);
+};
+handlers["setname"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  if (!ctx.text) return reply(ctx.sock, ctx.msg, `Usage: ${PREFIX}setname <new bot name>`);
+  try { await ctx.sock.updateProfileName(ctx.text.slice(0, 25)); return reply(ctx.sock, ctx.msg, "✅ *Bot profile name updated.*"); }
+  catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
+};
+handlers["setstatus"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  if (!ctx.text) return reply(ctx.sock, ctx.msg, `Usage: ${PREFIX}setstatus <status text>`);
+  try { await ctx.sock.updateProfileStatus(ctx.text.slice(0, 139)); return reply(ctx.sock, ctx.msg, "✅ *Bot profile status updated.*"); }
+  catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
+};
+handlers["leavegroup"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  if (!ctx.isGroup) return reply(ctx.sock, ctx.msg, "Use this command inside the group to make MOONIX leave it.");
+  try { await ctx.sock.groupLeave(ctx.jid); }
+  catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
+};
+handlers["announce"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  if (!ctx.text) return reply(ctx.sock, ctx.msg, `Usage: ${PREFIX}announce <message>`);
+  try {
+    const groups = Object.keys(await ctx.sock.groupFetchAllParticipating());
+    let sent = 0;
+    for (const groupJid of groups) {
+      try { await ctx.sock.sendMessage(groupJid, { text: `📢 *MOONIX ANNOUNCEMENT*\n\n${ctx.text}` }); sent++; }
+      catch (err) { console.error("announce:", groupJid, err.message); }
+      await new Promise(resolve => setTimeout(resolve, 1200));
+    }
+    return reply(ctx.sock, ctx.msg, `✅ *Announcement delivered to ${sent}/${groups.length} groups.*`);
+  } catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
+};
+
 module.exports = Object.assign({
   category: "owner",
   commands: handlers,

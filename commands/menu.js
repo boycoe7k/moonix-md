@@ -1,5 +1,6 @@
 // commands/menu.js — menu commands (split out of the old commands.js).
-const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, urlToBuffer } = require("../lib/helpers");
+const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, urlToBuffer, relayNative } = require("../lib/helpers");
+const { generateWAMessageContent, proto } = require("../lib/baileys-bridge.js");
 
 const handlers = {};
 
@@ -47,13 +48,27 @@ const box = (title, lines) => `╭━━〔 ${title} 〕━━⬣\n${lines.map((
 function mainSection() {
   const { modules } = require("./index");
   const cats = [...CATEGORIES.map((c) => PREFIX + c.cmd), PREFIX + "mainmenu"].join(" / ");
-  return box("🏠 MENUS", [`${PREFIX}menu / ${PREFIX}help`, `${PREFIX}menu2 / ${PREFIX}allmenu`, `${PREFIX}menu3`, `${PREFIX}menu4`, cats]);
+  return box("🏠 MENUS", [`${PREFIX}menu / ${PREFIX}help`, `${PREFIX}menu2 / ${PREFIX}allmenu`, `${PREFIX}menu3`, `${PREFIX}menu4`, `${PREFIX}menu5`, cats]);
+}
+
+function astralSectionText(title, file) {
+  const names = sectionCommandNames(file);
+  const heading = String(title).replace(/^[^A-Z0-9]+/i, "").replace(/\s*\([^)]*\)\s*/g, "").trim();
+  const lines = names.map((name) => `║ ⟡ ${PREFIX}${name}`);
+  return `╔══〔 ✧ ${heading} ✧ 〕══◈\n${lines.join("\n")}\n╚━━━━━━━━━━━━━━━━━━━━◈`;
+}
+
+function sectionCommandNames(file) {
+  const { modules } = require("./index");
+  const mod = modules[file];
+  if (!mod) return [];
+  return Object.keys(mod.commands);
 }
 
 function categoryText(cat) {
   const blocks = [];
   if (cat.main) blocks.push(mainSection());
-  for (const [title, file] of cat.sections) blocks.push(box(title, sectionLines(file)));
+  for (const [title, file] of cat.sections) blocks.push(astralSectionText(title, file));
   return blocks.join("\n\n");
 }
 const categoryCount = (cat) => cat.sections.reduce((n, [, file]) => n + sectionLines(file).length, 0);
@@ -134,7 +149,7 @@ handlers["menu2"] = handlers["allmenu"] = async ({ sock, msg, jid, startTime }) 
   await sendPlain(sock, msg, jid, buildMenu(msg.pushName || "User", getRuntime(startTime)));
 };
 
-// ── .menu3 — branded Native Flow experiment (Menu 03) ──
+// ── .menu3 — classic profile card layout inspired by SILENT MD ──
 const MENU3_IMAGE_URL = "https://i.ibb.co/QF03Xdzf/file-00000000a59481f5b6f81aca807fcb20.png";
 handlers["menu3"] = async ({ sock, msg, jid, startTime }) => {
   let image = bannerImage();
@@ -144,17 +159,34 @@ handlers["menu3"] = async ({ sock, msg, jid, startTime }) => {
   } catch (err) {
     console.warn("[menu3] Remote banner unavailable; using local menu image:", err.message);
   }
+
   const runtime = getRuntime(startTime);
   const greeting = `Hello ${msg.pushName || "User"}!`;
-  const text = `${greeting}\n\n『 MOONIX MD • BOT INFO 』\n◦ Name : ${BOT_NAME}\n◦ Owner : ${AUTHOR}\n◦ Version : ${require("../package.json").version}\n◦ Mode : Public\n◦ Prefix : [ ${PREFIX} ]\n◦ Runtime : NodeJS (${runtime})\n◦ Library : Baileys\n◦ Commands : ${require("./index").registry.size}`;
+  const text = `MOONIX MD
+
+${greeting}
+
+『 ボット情報 • INFO BOT 』
+◦ Name : ${BOT_NAME}
+◦ Owner : ${AUTHOR}
+◦ Version : ${require("../package.json").version}
+◦ Mode : Public
+◦ Prefix : [ ${PREFIX} ]
+◦ Runtime : NodeJS (${runtime})
+◦ Library : Baileys
+◦ Commands : ${require("./index").registry.size}
+
+© 2026 ${BOT_NAME} By ${AUTHOR}`;
+
   await sendButtons(sock, jid, msg, {
-    raw: true, image: image || undefined, text,
-    footer: `© 2026 ${BOT_NAME} By ${AUTHOR}`,
-    messageParams: { limited_time_offer: { text: BOT_NAME, url: `https://wa.me/${String(sock.user?.id || "").split(":")[0].split("@")[0]}`, copy_code: `${BOT_NAME} | ${PREFIX}menu`, expiration_time: Date.now() + 6 * 3600 * 1000 } },
+    raw: true,
+    image: image || undefined,
+    text,
+    footer: `© ${BOT_NAME} By ${AUTHOR}`,
     buttons: [
-      { text: BOT_NAME, copyCode: `${BOT_NAME} | ${PREFIX}menu`, id: "copy_moonix_tag" },
-      { text: "📂 Categories", id: `${PREFIX}menu` },
-      { text: "🏓 Ping", id: `${PREFIX}ping` },
+      { text: "▢ MOONIX MD", copyCode: `${BOT_NAME} | ${PREFIX}menu`, id: "copy_moonix_tag" },
+      { text: "↶ 📂 Categories", id: `${PREFIX}menu` },
+      { text: "↶ 📌 Ping", id: `${PREFIX}ping` },
     ],
   });
 };
@@ -172,6 +204,69 @@ handlers["menu4"] = async ({ sock, msg, jid, startTime }) => {
       { text: "◈ Menu 03", id: `${PREFIX}menu3` },
     ],
   });
+};
+
+
+// ── .menu5 — MOONIX swipeable category carousel (Menu 05) ──
+handlers["menu5"] = async ({ sock, msg, jid, startTime }) => {
+  const IM = proto.Message.InteractiveMessage;
+  const image = bannerImage();
+  const runtime = getRuntime(startTime);
+  const cards = [];
+
+  // Upload the shared banner once, then reuse its image message across cards.
+  let imageMessage = null;
+  if (image) {
+    try {
+      const media = await generateWAMessageContent({ image }, { upload: sock.waUploadToServer });
+      imageMessage = media.imageMessage;
+    } catch (err) {
+      console.warn("[menu5] Banner upload failed:", err.message);
+    }
+  }
+
+  for (const cat of CATEGORIES) {
+    const count = categoryCount(cat);
+    const cardHeader = imageMessage
+      ? IM.Header.create({ hasMediaAttachment: true, imageMessage })
+      : IM.Header.create({ title: `MOONIX • ${cat.title}`, hasMediaAttachment: false });
+    cards.push({
+      header: cardHeader,
+      body: IM.Body.create({ text: `${cat.emoji} ${cat.title}\n\n${count} command groups available.\nTap below to explore this category.` }),
+      footer: IM.Footer.create({ text: `${BOT_NAME} • MENU 05` }),
+      nativeFlowMessage: IM.NativeFlowMessage.create({
+        buttons: [{
+          name: "quick_reply",
+          buttonParamsJson: JSON.stringify({ display_text: "OPEN CATEGORY", id: `${PREFIX}${cat.cmd}` }),
+        }],
+      }),
+    });
+  }
+
+  // Keep the carousel within WhatsApp's commonly supported card limit.
+  const carousel = IM.CarouselMessage.create({ cards: cards.slice(0, 10), messageVersion: 1 });
+  try {
+    await relayNative(sock, jid, msg, IM.create({
+      body: IM.Body.create({ text: `MOONIX MD • CATEGORY EXPLORER\nSwipe left or right to browse ${cards.length} categories.\nRuntime: ${runtime}` }),
+      footer: IM.Footer.create({ text: `MENU 05 • CAROUSEL | ${AUTHOR}` }),
+      header: IM.Header.create({ title: "MOONIX CATEGORY CAROUSEL", hasMediaAttachment: false }),
+      carouselMessage: carousel,
+    }));
+  } catch (err) {
+    console.warn("[menu5] Carousel unavailable; using category list:", err.message);
+    await sendButtons(sock, jid, msg, {
+      raw: true,
+      text: `MOONIX MD • CATEGORY EXPLORER\nSwipeable carousel is unavailable on this WhatsApp/Baileys client. Use this category picker instead.\nRuntime: ${runtime}`,
+      footer: `MENU 05 • ${AUTHOR}`,
+      buttons: [{
+        text: "Browse Categories",
+        sections: [{
+          title: "MOONIX CATEGORIES",
+          rows: CATEGORIES.map((cat) => ({ title: `${cat.emoji} ${cat.title}`, id: `${PREFIX}${cat.cmd}` })),
+        }],
+      }],
+    });
+  }
 };
 
 const exportsExtra = { buildMenu, CATEGORIES };
