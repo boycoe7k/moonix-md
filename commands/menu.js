@@ -24,18 +24,18 @@ function sectionLines(file) {
   const mod = require("./index").modules[file];
   return mod ? Object.keys(mod.commands || {}).map((name) => `${PREFIX}${name}`) : [];
 }
-const box = (title, lines) => `╭━━〔 ${title} 〕━━⬣\n${lines.map((line, index) => `┃ ${index + 1}. ${line}`).join("\n")}\n╰━━━━━━━━━━━━━━━━━━━━⬣`;
+const menuBox = (lines) => `╭━━〔 ✧ MENUS ✧ 〕━━╮\n${lines.map((line) => `┃ ⟡ ${line}`).join("\n")}\n╰━━━━━━━━━━━━━━━━━━━━━━━╯`;
+const box = (title, lines) => `╔══〔 ✧ ${title} ✧ 〕══◈\n${lines.map((line) => `║ ⟡ ${line}`).join("\n")}\n╚━━━━━━━━━━━━━━━━━━━━◈`;
 function mainSection() {
-  return box("🏠 MENUS", [
-    `${PREFIX}menu`, `${PREFIX}help`,
-    `${PREFIX}menu2`, `${PREFIX}allmenu`,
+  return menuBox([
+    `${PREFIX}menu`, `${PREFIX}menu2`,
     `${PREFIX}menu3`, `${PREFIX}menu4`, `${PREFIX}menu5`,
     ...CATEGORIES.map((category) => `${PREFIX}${category.cmd}`),
     `${PREFIX}mainmenu`,
   ]);
 }
 function sectionText(title, file) {
-  const heading = String(title).replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  const heading = String(title).replace(/\s*\([^)]*\)\s*/g, " ").replace(/^[^A-Za-z0-9]+/, "").trim();
   const lines = sectionLines(file);
   return lines.length ? box(heading, lines) : "";
 }
