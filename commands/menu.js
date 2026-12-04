@@ -63,7 +63,7 @@ function header(pushName, runtime) {
 ╰━━━━━━━━━━━━━━━━━━━━╯`;
 }
 function commandCenter() {
-  return `✧ SELECT A CATEGORY ✧\n\n╭───────────────────────╮\n│   ✦ MOONIX ECOSYSTEM  │\n╰───────────────────────╯`;
+  return `✧ SELECT A CATEGORY ✧`;
 }
 function menuFooter() {
   return `© ${BOT_NAME} • ${AUTHOR.replace(/ x /g, " × ").toUpperCase()}`;
