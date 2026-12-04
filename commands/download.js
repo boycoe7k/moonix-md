@@ -24,7 +24,6 @@ handlers["getpp"] = handlers["fullpp"] = async function (ctx) {
 };
 
 const dl = require("../lib/downloader");
-const apiLib = require("../lib/api");
 const fsx = require("fs");
 
 const BIG_FILE = 60 * 1024 * 1024; // WhatsApp is happier receiving anything bigger than this as a document
@@ -129,18 +128,6 @@ handlers["dl"] = async ({ sock, msg, parts, text }) => {
   const rest = parts.filter((p) => p !== url).map((p) => p.toLowerCase());
   const type = rest.includes("audio") || rest.includes("mp3") ? "audio" : "video";
   await downloadMedia(sock, msg, url, type, pickQuality(rest.find((p) => /^\d+p$/.test(p))));
-};
-
-handlers["wallpaper"] = handlers["wallpaper4k"] = async ({ sock, msg, jid, text, cmd }) => {
-  if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${cmd} <query>`);
-  if (!apiLib.UNSPLASH_KEY) {
-    reply(sock, msg, `🖼️ *Wallpaper search:* ${text}\nhttps://unsplash.com/s/photos/${encodeURIComponent(text)}\n\n_Set UNSPLASH_KEY to have images sent directly._`);
-  } else {
-    try {
-      const buf = await urlToBuffer(await apiLib.unsplashRandom(text));
-      await sock.sendMessage(jid, { image: buf, caption: wrapCaption(`🖼️ *${text}*`) }, { quoted: msg });
-    } catch { reply(sock, msg, `❌ *Couldn't fetch a wallpaper for:* ${text}`); }
-  }
 };
 
 // .ssstik <tiktok url> [hd|sd|nowm|mp3|photo] — TikTok via ssstik.io (HD / no-watermark / MP3 / photo slideshows).

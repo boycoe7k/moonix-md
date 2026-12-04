@@ -213,9 +213,11 @@ handlers["vv"] = async (ctx) => revealViewOnce(ctx);
 // .gcstatus — post text/media as a group status (upgraded: lists, multi-group, colours, audience)
 handlers["gcstatus"] = (ctx) => groupStatusLib.run(ctx);
 
-// .wtheme / .btheme — shared chat wallpaper / background / bubble colour
-handlers["wtheme"] = (ctx) => chatThemeLib.run(ctx, "wtheme");
-handlers["btheme"] = (ctx) => chatThemeLib.run(ctx, "btheme");
+// Shared chat themes. The old .wtheme / .btheme command names are retired.
+handlers["theme"] = (ctx) => chatThemeLib.run(ctx, "btheme");
+handlers["bubblecolor"] = (ctx) => chatThemeLib.run(ctx, "bubble");
+handlers["wallpaper"] = (ctx) => chatThemeLib.run(ctx, "wtheme");
+handlers["themecheck"] = (ctx) => chatThemeLib.check(ctx);
 
 // Meta AI membership commands. Keep .meta reserved for the existing group-meta watcher.
 handlers["addmeta"] = (ctx) => metaAiLib.add(ctx);
@@ -311,10 +313,6 @@ handlers["meta"] = async ({ sock, msg, jid, isGroup, isOwner, parts, session }) 
   return reply(sock, msg, `✅ *Stopped watching* ${targetJid}.`);
 };
 
-
-// Shared chat theme / wallpaper aliases.
-handlers["theme"] = (ctx) => chatThemeLib.run(ctx, "btheme");
-handlers["wallpaper"] = (ctx) => chatThemeLib.run(ctx, "wtheme");
 
 // WhatsApp disappearing messages. Durations accepted by groupToggleEphemeral: 0, 86400, 604800, 7776000.
 handlers["vanish"] = handlers["disappear"] = async (ctx) => {

@@ -82,10 +82,15 @@ set `YTDLP_COOKIES` or `YTDLP_PROXY`. To support more sites yt-dlp knows (Twitte
 - `.menu3` — branded Native Flow menu with the custom MOONIX MD banner.
 - `.menu4` — MNI (Moonix Native Interface), the modular interactive category hub.
 
+## Themes and games
+
+- `.theme <colour|off>` sets or clears the shared chat background; `.bubblecolor <name>` sets a shared bubble palette; `.wallpaper` applies a replied-to image or image URL as the chat wallpaper; `.themecheck` reports Baileys compatibility and, in groups, whether the bot is an admin. WhatsApp group permissions still apply.
+- `.game` opens the browser arcade catalogue, and `.game <name>` opens a specific game. There are 23 games total, including Snake, Tic Tac Toe and Memory Match plus 20 new mobile-friendly HTML mini-games. The game pages are served from `/games/`.
+
 ## Plugins included
 
 `.gcstatus` (group status: lists, many groups, colours, audience) · `.channelstatus` + `.newsletter` · `.pending .accept .reject` (join requests) · `.meta` ·
-`.wtheme .btheme` (shared chat themes — patches Baileys on first use and restarts the bot once) · `.tostickervid` (sound stickers, needs ffmpeg) ·
+`.theme .bubblecolor .wallpaper .themecheck` (shared chat themes — compatibility patch may restart the bot once on first use) · `.tostickervid` (sound stickers, needs ffmpeg) ·
 `.ssstik` (TikTok via ssstik.io) · sports: `.flive .fupcoming .ffinished .fleagues .fstand .fnews .fmatchdetails .fmatchscore` (+ `.b*` for basketball, `.sports`; need `APIMOVIE_KEY`) and keyless `.snlive .snleagues .snnews .snfetch`.
 
 Send `.menu` in WhatsApp for the full list. To add a command, add it to the matching file in `commands/`.
