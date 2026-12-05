@@ -213,11 +213,9 @@ handlers["vv"] = async (ctx) => revealViewOnce(ctx);
 // .gcstatus — post text/media as a group status (upgraded: lists, multi-group, colours, audience)
 handlers["gcstatus"] = (ctx) => groupStatusLib.run(ctx);
 
-// Shared chat themes. The old .wtheme / .btheme command names are retired.
-handlers["theme"] = (ctx) => chatThemeLib.run(ctx, "btheme");
-handlers["bubblecolor"] = (ctx) => chatThemeLib.run(ctx, "bubble");
-handlers["wallpaper"] = (ctx) => chatThemeLib.run(ctx, "wtheme");
-handlers["themecheck"] = (ctx) => chatThemeLib.check(ctx);
+// Shared chat themes, handled by the replacement theme implementation.
+handlers["wtheme"] = ({ sock, jid, msg }) => chatThemeLib.chatThemeCommand(sock, jid, msg, "wtheme");
+handlers["btheme"] = ({ sock, jid, msg }) => chatThemeLib.chatThemeCommand(sock, jid, msg, "btheme");
 
 // Meta AI membership commands. Keep .meta reserved for the existing group-meta watcher.
 handlers["addmeta"] = (ctx) => metaAiLib.add(ctx);
