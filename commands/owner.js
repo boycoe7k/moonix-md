@@ -1,8 +1,36 @@
 // commands/owner.js — owner commands (split out of the old commands.js).
-const { AUTHOR, OWNER, PREFIX, botJid, getContextInfo, getQuotedOrDirectMedia, isOwnerMsg, reply, wrapCaption } = require("../lib/helpers");
+const { AUTHOR, OWNER, PREFIX, botJid, getContextInfo, getQuotedOrDirectMedia, isOwnerMsg, reply, wrapCaption, sendButtons } = require("../lib/helpers");
+const pairing = require("../lib/pairing");
 const sharp = require("sharp");
 
 const handlers = {};
+
+handlers["pair"] = async ({ sock, msg, jid, text }) => {
+  const phone = String(text || "").replace(/\D/g, "").replace(/^00/, "");
+  if (!phone) return reply(sock, msg, `Usage: ${PREFIX}pair <phone number with country code>`);
+  try {
+    const { slot, code } = await pairing.requestPairCode(phone);
+    await sendButtons(sock, jid, msg, {
+      text: `🔗 *LINK YOUR WHATSAPP ACCOUNT*\n\nSession: ${slot}\nPairing code: *${code}*\n\nOn the phone you want to link, open WhatsApp → Linked devices → Link a device → Link with phone number instead, then enter the code.`,
+      footer: "MOONIX MD • Pairing",
+      buttons: [{ text: "Copy pairing code", copyCode: code, id: "copy_pairing_code" }],
+    });
+  } catch (error) {
+    return reply(sock, msg, `❌ *Pairing failed:* ${error.message}`);
+  }
+};
+
+handlers["pairlimit"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  const value = Number(ctx.text);
+  if (!ctx.text) return reply(ctx.sock, ctx.msg, `Current global session limit: ${pairing.getPairLimit()}\nUsage: ${PREFIX}pairlimit <number>`);
+  try {
+    pairing.setPairLimit(value);
+    return reply(ctx.sock, ctx.msg, `✅ *Global pairing limit set to ${value} sessions.* New users can pair until that total is reached.`);
+  } catch (error) {
+    return reply(ctx.sock, ctx.msg, `❌ ${error.message}`);
+  }
+};
 
 handlers["owner"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;

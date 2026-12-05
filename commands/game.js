@@ -1,50 +1,131 @@
-// commands/game.js — browser-based games served from the bot's /games route.
-const { BOT_NAME, PREFIX, gamesBase, reply, sendButtons } = require("../lib/helpers");
+// WhatsApp-native chat games. Boards and moves are sent as normal chat messages,
+// following the text-based game flow used by Knightbot-MD.
+const { PREFIX, getSender, numberOfJid, reply } = require("../lib/helpers");
 
-const GAMES = {
-  snake: { title: "🐍 Snake", file: "snake.html" },
-  tictactoe: { title: "❌⭕ Tic Tac Toe vs Bot", file: "tictactoe.html" },
-  memory: { title: "🧠 Memory Match", file: "memory.html" },
-  reaction: { title: "⚡ Reaction Rush", file: "reaction.html" },
-  taprace: { title: "👆 Tap Sprint", file: "taprace.html" },
-  guess: { title: "🔢 Number Hunter", file: "guess.html" },
-  math: { title: "🧮 Math Dash", file: "math.html" },
-  color: { title: "🎨 Color Clash", file: "color.html" },
-  simon: { title: "🔊 Simon Sequence", file: "simon.html" },
-  lights: { title: "💡 Lights Out", file: "lights.html" },
-  rps: { title: "✊ Rock Paper Scissors", file: "rps.html" },
-  higherlower: { title: "📈 Higher or Lower", file: "higherlower.html" },
-  whack: { title: "🐹 Whack-a-Mole", file: "whack.html" },
-  sequence: { title: "🧠 Sequence Recall", file: "sequence.html" },
-  mines: { title: "💣 Mini Mines", file: "mines.html" },
-  connect4: { title: "🔴 Connect Four", file: "connect4.html" },
-  fifteen: { title: "🔢 15 Puzzle", file: "fifteen.html" },
-  pong: { title: "🏓 Pocket Pong", file: "pong.html" },
-  dodge: { title: "🚀 Neon Dodge", file: "dodge.html" },
-  stack: { title: "🏗️ Stack Tower", file: "stack.html" },
-  breakout: { title: "🧱 Brick Breaker", file: "breakout.html" },
-  orbit: { title: "🪐 Orbit Timing", file: "orbit.html" },
-  typing: { title: "⌨️ Typing Blitz", file: "typing.html" },
-};
-
+const games = new Map(); // chat JID -> active game
 const handlers = {};
-handlers["game"] = handlers["games"] = async ({ sock, msg, jid, parts }) => {
-  const base = gamesBase();
-  if (!base) return reply(sock, msg, "❌ *Games aren't available:* set GAMES_BASE_URL (or deploy with a public domain).");
-  const key = (parts[0] || "").toLowerCase();
-  const pick = GAMES[key];
-  if (pick) {
-    return sendButtons(sock, jid, msg, {
-      text: `${pick.title}\nTap below to play in your browser.`,
-      footer: BOT_NAME,
-      buttons: [{ text: "▶ Play game", url: `${base}/games/${pick.file}` }],
-    });
+const words = ["javascript", "whatsapp", "moonix", "computer", "rainbow", "diamond", "football", "pineapple"];
+
+function tttBoard(board) {
+  const icons = board.map((v, i) => v === "X" ? "❎" : v === "O" ? "⭕" : `${i + 1}️⃣`);
+  return `${icons.slice(0, 3).join("") }\n${icons.slice(3, 6).join("") }\n${icons.slice(6).join("")}`;
+}
+function tttWinner(board, mark) {
+  return [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]].some(line => line.every(i => board[i] === mark));
+}
+function playerTag(id) { return `@${numberOfJid(id)}`; }
+function activeGame(jid, kind) { const game = games.get(jid); return game?.kind === kind ? game : null; }
+
+handlers["game"] = handlers["games"] = async (ctx) => {
+  const { sock, msg, jid, parts } = ctx;
+  const choice = (parts[0] || "").toLowerCase();
+  if (!choice || ["list", "help"].includes(choice)) {
+    return reply(sock, msg, `🎮 *WHATSAPP CHAT GAMES*\n\n${PREFIX}game ttt — start or join Tic-Tac-Toe (two players)\n${PREFIX}game hangman — start Hangman\n${PREFIX}game number — start Number Hunt\n\nMoves: ${PREFIX}move <1-9>, ${PREFIX}guess <letter/number>, ${PREFIX}surrender\n\nGames run right here in chat; no browser link is needed.`);
   }
-  return sendButtons(sock, jid, msg, {
-    text: `🎮 *MOONIX ARCADE*\n\n${Object.keys(GAMES).length} games are ready. Browse the full catalogue, or open a game directly with ${PREFIX}game <name>.`,
-    footer: BOT_NAME,
-    buttons: [{ text: "Browse all games", url: `${base}/games/` }],
-  });
+  if (["ttt", "tictactoe"].includes(choice)) {
+    const sender = getSender(msg);
+    let game = activeGame(jid, "ttt");
+    if (!game) {
+      game = { kind: "ttt", board: Array(9).fill(null), players: [sender], turn: 0 };
+      games.set(jid, game);
+      return reply(sock, msg, `⏳ *TIC-TAC-TOE ROOM OPEN*\n\n${playerTag(sender)} is ❎. Another player: send ${PREFIX}game ttt to join.\n\n${tttBoard(game.board)}\n\nUse ${PREFIX}move <1-9> to play.`, [sender]);
+    }
+    if (game.kind !== "ttt" || game.players.length > 1) return reply(sock, msg, "❌ A game is already in progress in this chat.");
+    if (game.players[0] === sender) return reply(sock, msg, "You already opened this Tic-Tac-Toe room. Ask another player to join.");
+    game.players.push(sender);
+    return sock.sendMessage(jid, { text: `🎮 *TIC-TAC-TOE STARTED*\n\n❎ ${playerTag(game.players[0])}\n⭕ ${playerTag(game.players[1])}\n\n${tttBoard(game.board)}\n\n${playerTag(game.players[0])} plays first. Use ${PREFIX}move <1-9>.`, mentions: game.players }, { quoted: msg });
+  }
+  if (choice === "hangman") {
+    const word = words[Math.floor(Math.random() * words.length)];
+    games.set(jid, { kind: "hangman", word, guessed: new Set(), misses: 0, maxMisses: 6 });
+    return reply(sock, msg, `🪢 *HANGMAN STARTED*\n\nWord: ${"_ ".repeat(word.length).trim()}\nGuesses left: 6\n\nUse ${PREFIX}guess <letter>. ${PREFIX}surrender to quit.`);
+  }
+  if (["number", "guess"].includes(choice)) {
+    const answer = Math.floor(Math.random() * 100) + 1;
+    games.set(jid, { kind: "number", answer, tries: 0 });
+    return reply(sock, msg, `🔢 *NUMBER HUNT STARTED*\n\nI'm thinking of a number from 1 to 100. Use ${PREFIX}guess <number>.`);
+  }
+  return reply(sock, msg, `Unknown game. Use ${PREFIX}game to see the WhatsApp games.`);
 };
 
-module.exports = { category: "game", commands: handlers, games: GAMES, buttons: [] };
+handlers["move"] = async ({ sock, msg, jid, text }) => {
+  const game = activeGame(jid, "ttt");
+  const sender = getSender(msg);
+  const pos = Number(text) - 1;
+  if (!game || game.players.length < 2) return reply(sock, msg, `No active Tic-Tac-Toe game. Start one with ${PREFIX}game ttt.`);
+  if (!game.players.includes(sender)) return reply(sock, msg, "You are not one of the players in this game.");
+  if (game.players[game.turn] !== sender) return reply(sock, msg, "❌ It is not your turn.");
+  if (!Number.isInteger(pos) || pos < 0 || pos > 8 || game.board[pos]) return reply(sock, msg, `Choose an empty square from 1 to 9.\n\n${tttBoard(game.board)}`);
+  const mark = game.turn === 0 ? "X" : "O";
+  game.board[pos] = mark;
+  const won = tttWinner(game.board, mark);
+  const tie = !won && game.board.every(Boolean);
+  if (won || tie) {
+    games.delete(jid);
+    const outcome = won ? `🏆 ${playerTag(sender)} (${mark}) wins!` : "🤝 The game is a draw!";
+    return sock.sendMessage(jid, { text: `🎮 *TIC-TAC-TOE*\n\n${outcome}\n\n${tttBoard(game.board)}\n\nStart another with ${PREFIX}game ttt.`, mentions: game.players }, { quoted: msg });
+  }
+  game.turn = 1 - game.turn;
+  return sock.sendMessage(jid, { text: `🎮 *TIC-TAC-TOE*\n\n${tttBoard(game.board)}\n\nNext: ${playerTag(game.players[game.turn])} (${game.turn ? "⭕" : "❎"}) — ${PREFIX}move <1-9>`, mentions: game.players }, { quoted: msg });
+};
+
+handlers["guess"] = async ({ sock, msg, jid, text }) => {
+  const game = games.get(jid);
+  if (!game || !["hangman", "number"].includes(game.kind)) return reply(sock, msg, `No active guessing game. Use ${PREFIX}game hangman or ${PREFIX}game number.`);
+  const guess = String(text || "").trim().toLowerCase();
+  if (game.kind === "number") {
+    if (!/^\d+$/.test(guess) || Number(guess) < 1 || Number(guess) > 100) return reply(sock, msg, `Guess a whole number from 1 to 100: ${PREFIX}guess <number>`);
+    game.tries++;
+    if (Number(guess) === game.answer) {
+      games.delete(jid);
+      return reply(sock, msg, `🎉 Correct! The number was ${game.answer}. It took ${game.tries} guess(es).`);
+    }
+    return reply(sock, msg, `${Number(guess) < game.answer ? "⬆️ Higher" : "⬇️ Lower"}. Try again with ${PREFIX}guess <number>.`);
+  }
+  if (!/^[a-z]$/.test(guess)) return reply(sock, msg, `Guess one letter: ${PREFIX}guess <letter>`);
+  if (game.guessed.has(guess)) return reply(sock, msg, `You already guessed ${guess}.`);
+  game.guessed.add(guess);
+  if (!game.word.includes(guess)) game.misses++;
+  const shown = [...game.word].map(c => game.guessed.has(c) ? c : "_").join(" ");
+  if (!shown.includes("_")) {
+    games.delete(jid);
+    return reply(sock, msg, `🎉 You got it! The word was *${game.word}*.\n\n${shown}`);
+  }
+  if (game.misses >= game.maxMisses) {
+    games.delete(jid);
+    return reply(sock, msg, `💀 Game over! The word was *${game.word}*.\n\n${shown}`);
+  }
+  return reply(sock, msg, `${game.word.includes(guess) ? "✅ Good guess" : "❌ Not in the word"}\n\n${shown}\nGuesses left: ${game.maxMisses - game.misses}\nUsed: ${[...game.guessed].join(", ")}`);
+};
+
+handlers["surrender"] = async ({ sock, msg, jid }) => {
+  const game = games.get(jid);
+  if (!game) return reply(sock, msg, "There is no active game in this chat.");
+  games.delete(jid);
+  return reply(sock, msg, game.kind === "hangman" ? `Game ended. The word was *${game.word}*.` : game.kind === "number" ? `Game ended. The number was *${game.answer}*.` : "Tic-Tac-Toe room closed.");
+};
+
+async function handleText(ctx) {
+  const game = games.get(ctx.jid);
+  const text = String(ctx.rawText || "").trim();
+  if (!game) return false;
+  if (game.kind === "ttt" && /^[1-9]$/.test(text)) {
+    await handlers.move({ ...ctx, text });
+    return true;
+  }
+  if (game.kind === "hangman" && /^[a-z]$/i.test(text)) {
+    await handlers.guess({ ...ctx, text });
+    return true;
+  }
+  if (game.kind === "number" && /^\d+$/.test(text)) {
+    await handlers.guess({ ...ctx, text });
+    return true;
+  }
+  if (/^(surrender|give up)$/i.test(text)) {
+    await handlers.surrender(ctx);
+    return true;
+  }
+  return false;
+}
+
+module.exports = { category: "game", commands: handlers, buttons: [], games, handleText };

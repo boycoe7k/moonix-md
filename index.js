@@ -36,6 +36,7 @@ const { unwrap, getViewOnce } = require("./lib/message");
 const { getMessageText } = require("./lib/helpers");
 const { wrapSocket, isStale } = require("./src/antiban");
 const { wrapForward } = require("./src/forward");
+const pairing = require("./lib/pairing");
 
 // ============================================================
 // MOONIX MD MULTI-SESSION CONFIG
@@ -45,7 +46,7 @@ const BOT_NAME = "MOONIX MD";
 const AUTHOR = "Boycoe x Prime";
 const PREFIX = process.env.PREFIX || ".";
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_SESSIONS = 3;
+let MAX_SESSIONS = pairing.getPairLimit();
 
 const OWNER_NUMBER = String(process.env.OWNER_NUMBER || "")
     .replace(/\D/g, "");
@@ -111,9 +112,12 @@ function createSessionState(slot) {
     };
 }
 
-for (let slot = 1; slot <= MAX_SESSIONS; slot++) {
-    sessions.set(slot, createSessionState(slot));
+function ensureSessionState(slot) {
+    if (!sessions.has(slot)) sessions.set(slot, createSessionState(slot));
+    return sessions.get(slot);
 }
+
+for (let slot = 1; slot <= MAX_SESSIONS; slot++) ensureSessionState(slot);
 
 function setSessionStatus(state, updates = {}) {
     Object.assign(state, updates, {
@@ -136,9 +140,11 @@ function publicSession(state) {
 
 function getSlot(value) {
     const slot = Number(value);
-    if (!Number.isInteger(slot) || slot < 1 || slot > MAX_SESSIONS) {
+    if (!Number.isInteger(slot) || slot < 1 || slot > pairing.getPairLimit()) {
         return null;
     }
+    MAX_SESSIONS = pairing.getPairLimit();
+    ensureSessionState(slot);
     return slot;
 }
 
@@ -263,105 +269,100 @@ app.get("/health", (req, res) => {
 });
 
 app.get("/api/sessions", (req, res) => {
-    res.json({
-        success: true,
-        maxSessions: MAX_SESSIONS,
-        sessions: [...sessions.values()].map(publicSession)
-    });
+    MAX_SESSIONS = pairing.getPairLimit();
+    for (let slot = 1; slot <= MAX_SESSIONS; slot++) ensureSessionState(slot);
+    res.json({ success: true, maxSessions: MAX_SESSIONS, sessions: [...sessions.values()].map(publicSession) });
 });
 
-app.post("/api/pair", async (req, res) => {
+async function createPairingCode(requestedSlot, phoneInput) {
+    const phone = String(phoneInput || "").replace(/\D/g, "").replace(/^00/, "");
+    if (phone.length < 8 || phone.length > 15) throw new Error("Enter a valid phone number with country code.");
+    MAX_SESSIONS = pairing.getPairLimit();
+
+    let slot = requestedSlot == null ? null : getSlot(requestedSlot);
+    if (requestedSlot != null && !slot) throw new Error(`Choose a session from 1 to ${MAX_SESSIONS}.`);
+    if (slot == null) {
+        for (let candidate = 1; candidate <= MAX_SESSIONS; candidate++) {
+            const state = ensureSessionState(candidate);
+            if (!state.pairingInProgress && state.connection !== "open" && state.connection !== "reconnecting" && state.connection !== "pairing" && !hasCredentials(candidate)) {
+                slot = candidate;
+                break;
+            }
+        }
+        if (slot == null) throw new Error(`All ${MAX_SESSIONS} pairing slots are already in use.`);
+    }
+
+    const state = ensureSessionState(slot);
+    if (state.pairingInProgress) throw new Error("Pairing is already being generated for this slot.");
+    if (state.connection === "open" || state.connection === "reconnecting" || state.connection === "pairing" || hasCredentials(slot)) {
+        throw new Error("This session is already paired or in use.");
+    }
+    const used = [...sessions.values()].filter((session) => session.connection === "open" || session.connection === "reconnecting" || session.connection === "pairing" || session.pairingInProgress || hasCredentials(session.slot)).length;
+    if (used >= MAX_SESSIONS) throw new Error(`The owner-set pairing limit of ${MAX_SESSIONS} sessions has been reached.`);
+
+    state.pairingInProgress = true;
     try {
-        const ip = req.ip || req.socket?.remoteAddress || "unknown";
-        if (!checkPairRateLimit(ip)) {
-            return res.status(429).json({
-                success: false,
-                error: "Too many pairing attempts. Please wait one minute."
-            });
-        }
-
-        const slot = getSlot(req.body?.slot);
-        let phone = String(req.body?.phone || "").replace(/\D/g, "");
-        phone = phone.replace(/^00/, "");
-
-        if (!slot) {
-            return res.status(400).json({ success: false, error: "Choose session 1, 2, or 3." });
-        }
-
-        if (phone.length < 8 || phone.length > 15) {
-            return res.status(400).json({ success: false, error: "Enter a valid phone number with country code." });
-        }
-
-        const state = sessions.get(slot);
-        if (state.pairingInProgress) {
-            return res.status(409).json({ success: false, error: "Pairing is already being generated for this slot." });
-        }
-
-        if (state.connection === "open") {
-            return res.status(409).json({ success: false, error: "This session is already connected." });
-        }
-
-        state.pairingInProgress = true;
-
         if (state.sock) {
             try { state.stopping = true; state.sock.end(new Error("Replacing session for pairing")); } catch {}
             state.sock = null;
         }
-
-        // A logged-out/failed session cannot be reused safely.
         removeSessionFiles(slot);
         state.antiDelete.clear();
         state.voCache.clear();
         state.reconnectAttempts = 0;
-        setSessionStatus(state, {
-            connection: "pairing",
-            pairingCode: null,
-            qrDataUrl: null,
-            botId: null,
-            name: null
-        });
+        setSessionStatus(state, { connection: "pairing", pairingCode: null, qrDataUrl: null, botId: null, name: null });
 
         const sock = await createSocket(state, true);
         await new Promise(resolve => setTimeout(resolve, 1800));
+        if (!sock.requestPairingCode) throw new Error("Pairing codes are unavailable in this Baileys build.");
 
-        if (!sock.requestPairingCode) {
-            throw new Error("Pairing codes are unavailable in this Baileys build.");
-        }
-
-        // requestPairingCode only generates the code locally and fires the request
-        // without waiting, so a rejection by WhatsApp (bad number etc.) was silent.
-        // Listen for the error reply and report it instead of showing a dead code.
         let waError = null;
         const onErr = node => { waError = waError || node; };
         sock.ws.on("CB:iq,type:error", onErr);
-        const code = await sock.requestPairingCode(phone);
-        await new Promise(resolve => setTimeout(resolve, 2500));
-        sock.ws.off("CB:iq,type:error", onErr);
+        let code;
+        try {
+            code = await sock.requestPairingCode(phone);
+            await new Promise(resolve => setTimeout(resolve, 2500));
+        } finally {
+            sock.ws.off("CB:iq,type:error", onErr);
+        }
         if (waError) {
             const errNode = Array.isArray(waError.content) ? waError.content.find(c => c.tag === "error") : null;
             const detail = errNode ? `${errNode.attrs?.code} ${errNode.attrs?.text}` : "unknown error";
-            console.error(chalk.red(`Session ${slot}: WhatsApp rejected the pairing request for ${phone}: ${detail}`));
-            throw new Error(`WhatsApp rejected this number (${detail}). Use the full international number with no +, spaces or leading 0 after the country code, and make sure it is registered on WhatsApp.`);
+            throw new Error(`WhatsApp rejected this number (${detail}). Check that the full international number is registered on WhatsApp.`);
         }
-        console.log(chalk.green(`Session ${slot}: pairing code issued for ${phone.slice(0, 4)}***`));
         state.pairingCode = code;
-        state.pairingInProgress = false;
         setSessionStatus(state, { connection: "pairing", pairingCode: code });
-
-        return res.json({ success: true, slot, code });
+        console.log(chalk.green(`Session ${slot}: pairing code issued for ${phone.slice(0, 4)}***`));
+        return { slot, code };
     } catch (error) {
-        const slot = getSlot(req.body?.slot);
-        if (slot) {
-            const state = sessions.get(slot);
-            state.pairingInProgress = false;
-            setSessionStatus(state, { connection: "idle", pairingCode: null, qrDataUrl: null });
+        if (state.sock) {
+            try { state.stopping = true; state.sock.end(new Error("Pairing code generation failed")); } catch {}
+            state.sock = null;
         }
+        removeSessionFiles(slot);
+        setSessionStatus(state, { connection: "idle", pairingCode: null, qrDataUrl: null, botId: null, name: null });
+        throw error;
+    } finally {
+        state.pairingInProgress = false;
+    }
+}
 
+pairing.setPairCodeProvider((phone) => createPairingCode(null, phone));
+
+app.post("/api/pair", async (req, res) => {
+    const ip = req.ip || req.socket?.remoteAddress || "unknown";
+    if (!checkPairRateLimit(ip)) {
+        return res.status(429).json({ success: false, error: "Too many pairing attempts. Please wait one minute." });
+    }
+    try {
+        const slot = getSlot(req.body?.slot);
+        if (!slot) return res.status(400).json({ success: false, error: `Choose a session from 1 to ${pairing.getPairLimit()}.` });
+        const result = await createPairingCode(slot, req.body?.phone);
+        return res.json({ success: true, ...result });
+    } catch (error) {
         console.error(chalk.red("Pairing error:"), error);
-        return res.status(500).json({
-            success: false,
-            error: error?.message || "Failed to generate pairing code."
-        });
+        return res.status(409).json({ success: false, error: error?.message || "Failed to generate pairing code." });
     }
 });
 
@@ -761,6 +762,8 @@ async function handleCalls(state, calls) {
 async function loadExistingSessions() {
     ensureSessionDirRoot();
 
+    MAX_SESSIONS = pairing.getPairLimit();
+    for (let slot = 1; slot <= MAX_SESSIONS; slot++) ensureSessionState(slot);
     for (const state of sessions.values()) {
         if (!hasCredentials(state.slot)) continue;
         try {

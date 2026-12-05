@@ -333,35 +333,6 @@ handlers["vanish"] = handlers["disappear"] = async (ctx) => {
 handlers["afterread"] = async ({ sock, msg }) => reply(sock, msg,
   "ℹ️ *After-read auto-delete isn't supported by WhatsApp/Baileys.*\n\nDeleting a message for everyone always displays WhatsApp's deleted-message notice. MOONIX won't pretend it can remove that notice. Use .vanish 24h / 7d / 90d for supported disappearing messages.");
 
-// Random, non-romantic group pairing game. Each member may be selected up to the configured limit.
-handlers["pair"] = async (ctx) => {
-  const { sock, msg, jid, isGroup, db, isOwner, text } = ctx;
-  if (!isGroup) return reply(sock, msg, "❌ *Pair is available in groups only.*");
-  const group = db.group(jid);
-  const limit = Math.max(1, Math.min(100, Number(group.pairLimit || 10)));
-  const meta = await sock.groupMetadata(jid);
-  const counts = group.pairCounts || {};
-  const eligible = meta.participants.map(p => p.id).filter(id => id && !id.endsWith("@lid") && Number(counts[id] || 0) < limit);
-  if (eligible.length < 2) return reply(sock, msg, `❌ *Not enough eligible members.* Pair limit: ${limit}.`);
-  const first = eligible[Math.floor(Math.random() * eligible.length)];
-  const others = eligible.filter(id => id !== first);
-  const second = others[Math.floor(Math.random() * others.length)];
-  counts[first] = Number(counts[first] || 0) + 1;
-  counts[second] = Number(counts[second] || 0) + 1;
-  db.touchGroup(jid, { pairCounts: counts });
-  return sock.sendMessage(jid, { text: `🎲 *MOONIX RANDOM PAIR*\n\n@${numberOfJid(first)}  ×  @${numberOfJid(second)}\n\nPair count: ${counts[first]}/${limit} · ${counts[second]}/${limit}`, mentions: [first, second] }, { quoted: msg });
-};
-
-// Owner-only pair limit control for this group.
-handlers["pairlimit"] = async ({ sock, msg, jid, isGroup, isOwner, text, db }) => {
-  if (!isOwner) return reply(sock, msg, "❌ *Owner only.*");
-  if (!isGroup) return reply(sock, msg, `Usage in a group: ${PREFIX}pairlimit 10`);
-  const n = Number(text);
-  if (!Number.isInteger(n) || n < 1 || n > 100) return reply(sock, msg, `Current limit: ${db.group(jid).pairLimit || 10}\nUsage: ${PREFIX}pairlimit <1-100>`);
-  db.touchGroup(jid, { pairLimit: n, pairCounts: {} });
-  return reply(sock, msg, `✅ *Pair limit set to ${n} per member.* Pair counters have been reset.`);
-};
-
 const kickButtons = [
   { prefix: "kickall_confirm:", run: async (ctx, id) => {
     const token = id.slice("kickall_confirm:".length), pending = pendingKicks.get(token);

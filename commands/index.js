@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const { allowCommand } = require("../src/antiban");
-const { PREFIX, getMessageText, react, reply, isOwnerMsg } = require("../lib/helpers");
+const { PREFIX, getMessageText, isInteractiveReply, react, reply, isOwnerMsg } = require("../lib/helpers");
 
 const registry = new Map(); // command name -> { run, category }
 const buttonHandlers = [];
@@ -46,7 +46,7 @@ async function handleCommand(sock, msg, { startTime, session }) {
       await react(sock, msg, nextAutoReact());
     }
 
-    if (rawText.startsWith(PREFIX) && !msg.key.fromMe && !allowCommand(msg.key.participant || jid)) return;
+    if (rawText.startsWith(PREFIX) && !msg.key.fromMe && !isInteractiveReply(msg) && !allowCommand(msg.key.participant || jid)) return;
 
     if (!rawText.startsWith(PREFIX)) {
       // Button / list taps arrive as plain text ids (ps_..., boost_..., status_..., emoji_..., timer_...).
@@ -56,6 +56,7 @@ async function handleCommand(sock, msg, { startTime, session }) {
           return await b.run(ctx, rawText);
         }
       }
+      if (modules.game?.handleText && await modules.game.handleText(ctx)) return;
       if (rawText.includes("https://www.youtube.com/watch?v=")) {
         const url = rawText.match(/https?:\/\/\S+/i)?.[0];
         const { downloadMedia } = modules.download;

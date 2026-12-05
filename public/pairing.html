@@ -69,7 +69,7 @@ ol{margin:12px 0 0;padding-left:20px;color:var(--m);font-size:13px;line-height:1
   <h2>Pair a device</h2>
   <div class="muted">Pick a slot, enter your number with country code, and get your code.</div>
   <label>Session slot</label>
-  <div class="seg" id="seg"><button class="on" data-s="1">Slot 1</button><button data-s="2">Slot 2</button><button data-s="3">Slot 3</button></div>
+  <div class="seg" id="seg"></div>
   <label>WhatsApp number</label>
   <input id="phone" inputmode="numeric" autocomplete="tel" placeholder="e.g. 2348012345678 (no + or spaces)">
   <button class="go" id="go">Generate pairing code</button>
@@ -81,10 +81,10 @@ ol{margin:12px 0 0;padding-left:20px;color:var(--m);font-size:13px;line-height:1
 </main>
 <div class="toast" id="toast"></div>
 <script>
-const $=id=>document.getElementById(id);let slot=1,timer=null,lastOpen={},first=true;
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=id=>document.getElementById(id);let slot=1,timer=null,lastOpen={},first=true,slotLimit=0;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1800)}
-document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#seg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');slot=+b.dataset.s});
+function renderSlotButtons(max){if(slotLimit===max)return;slotLimit=max;if(slot>max)slot=1;$('seg').innerHTML=Array.from({length:max},(_,i)=>`<button class="${i+1===slot?'on':''}" data-s="${i+1}">Slot ${i+1}</button>`).join('');document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#seg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');slot=+b.dataset.s})}
 function confetti(){const c=['#ff6fb5','#7dffb2','#6a5cff','#ffd166'];for(let i=0;i<60;i++){const e=document.createElement('i');e.className='confetti';e.style.left=Math.random()*100+'vw';e.style.background=c[i%4];e.style.animationDelay=Math.random()*.6+'s';document.body.appendChild(e);setTimeout(()=>e.remove(),3200)}}
 function showCode(code){
  clearInterval(timer);const r=$('res');r.style.display='block';
@@ -104,7 +104,7 @@ $('go').onclick=async()=>{
   const d=await x.json();if(!x.ok)throw new Error(d.error||'Pairing failed');showCode(d.code);refresh();
  }catch(e){r.style.display='block';r.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
  finally{b.disabled=false;b.textContent='Generate pairing code'}};
-async function refresh(){try{const d=await (await fetch('/api/sessions')).json();if(!d.success)return;
+async function refresh(){try{const d=await (await fetch('/api/sessions')).json();if(!d.success)return;renderSlotButtons(d.maxSessions||3);
  $('slots').innerHTML=d.sessions.map(s=>{const st=s.connection==='open'?'open':(s.pairingCode?'pairing':'');
   const label=s.connection==='open'?'Connected':s.pairingCode?'Waiting for code':s.connection==='idle'?'Empty':s.connection;
   if(s.connection==='open'&&!lastOpen[s.slot]&&!first){confetti();toast('Slot '+s.slot+' linked');clearInterval(timer);$('res').style.display='none'}
