@@ -89,8 +89,17 @@ set `YTDLP_COOKIES` or `YTDLP_PROXY`. To support more sites yt-dlp knows (Twitte
 
 ## Plugins included
 
-`.gcstatus` (group status: lists, many groups, colours, audience) · `.channelstatus` + `.newsletter` · `.pending .accept .reject` (join requests) · `.meta` ·
+`.gcstatus` (group status: lists, many groups, colours, audience) · `.channelstatus` + `.newsletter` · `.chinfo` · `.chfollow` · `.chunfollow` · `.chposts` · `.chreact` · `.pending .accept .reject` (join requests) · `.meta` ·
 `.theme .bubblecolor .wallpaper .themecheck` (shared chat themes — compatibility patch may restart the bot once on first use) · `.tostickervid` (sound stickers, needs ffmpeg) ·
 `.ssstik` (TikTok via ssstik.io) · sports: `.flive .fupcoming .ffinished .fleagues .fstand .fnews .fmatchdetails .fmatchscore` (+ `.b*` for basketball, `.sports`; need `APIMOVIE_KEY`) and keyless `.snlive .snleagues .snnews .snfetch`.
 
 Send `.menu` in WhatsApp for the full list. To add a command, add it to the matching file in `commands/`.
+
+
+## Channel commands (v2.1.0)
+
+- `.chinfo <channel link|code|JID>` — show channel details.
+- `.chfollow <channel link|code|JID>` — follow a channel using the connected account.
+- `.chunfollow <channel link|code|JID>` — unfollow a channel using the connected account.
+- `.chposts <channel link|code|JID> [1-10]` — display recent channel posts.
+- `.chreact <channel link|code|JID> [emoji]` — react to the latest channel post (defaults to ❤️).

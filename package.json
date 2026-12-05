@@ -1,6 +1,6 @@
 {
   "name": "moonix-md",
-  "version": "1.3.0",
+  "version": "2.1.0",
   "description": "Moonix MD - multi-session WhatsApp bot with pairing site and management tools",
   "main": "index.js",
   "scripts": {

@@ -31,7 +31,7 @@ const BIG_FILE = 60 * 1024 * 1024; // WhatsApp is happier receiving anything big
 // Download locally (yt-dlp, no external API) and send the file to the chat.
 async function downloadMedia(sock, msg, url, type = "video", quality = "720p") {
   const jid = msg.key.remoteJid;
-  await react(sock, msg, "⏳");
+  await reply(sock, msg, `⏳ *Moonix MD is processing your request...*\n🛠️ *Type:* ${type.toUpperCase()}`);
   let job;
   try {
     if (!dl.validUrl(url)) throw new Error("Unsupported link. Supported: YouTube, TikTok, Facebook, Instagram.");
@@ -62,40 +62,35 @@ async function downloadMedia(sock, msg, url, type = "video", quality = "720p") {
   }
 }
 
-async function youtubeSearch(sock, msg, query) {
+async function youtubeSearch(sock, msg, query, autoDownloadType = null) {
   const jid = msg.key.remoteJid;
-  await react(sock, msg, "🔎");
+  await reply(sock, msg, `🔎 *Searching for:* ${query}...`);
   try {
     const results = await dl.searchYouTube(query);
-    if (results.length === 0) {
-      await reply(sock, msg, "❌ No results found.");
-      return;
-    }
-
+    if (results.length === 0) return reply(sock, msg, "❌ No results found.");
     const first = results[0];
-    const info = `🎬 *YouTube Search Results*\n\n📌 *Title:* ${first.title}\n⏱️ *Duration:* ${first.duration}\n\nChoose a format below 👇`;
-    let thumbnail;
+    const info = `🎬 *YouTube Search Results*\n\n📌 *Title:* ${first.title}\n⏱️ *Duration:* ${first.duration}`;
     try {
-      thumbnail = await urlToBuffer(first.thumbnail);
+      const buf = await urlToBuffer(first.thumbnail);
+      await sock.sendMessage(jid, { image: buf, caption: wrapCaption(info) }, { quoted: msg });
     } catch (_) {
-      // The interactive result still works if YouTube's thumbnail is unavailable.
+      await reply(sock, msg, info);
     }
-
-    // One combined search card: thumbnail, result details and both format buttons.
+    // Real tappable buttons (stacked) for picking audio or video.
     await sendButtons(sock, jid, msg, {
-      text: info,
+      text: autoDownloadType
+        ? `*${first.title}*\n⏬ Downloading the first result as ${autoDownloadType}...`
+        : `*${first.title}*\nChoose a download format below 👇`,
       footer: BOT_NAME,
-      ...(thumbnail ? { image: thumbnail } : {}),
       buttons: [
         { text: "🎵 Audio", id: `${PREFIX}song ${first.url}` },
         { text: "🎥 Video", id: `${PREFIX}video ${first.url}` },
       ],
     });
-    await react(sock, msg, "✅");
+    if (autoDownloadType) await downloadMedia(sock, msg, first.url, autoDownloadType);
   } catch (err) {
     console.error("[search]", err.message);
-    await reply(sock, msg, "❌ Error fetching search results.");
-    await react(sock, msg, "❌");
+    reply(sock, msg, "❌ Error fetching search results.");
   }
 }
 
@@ -108,13 +103,13 @@ handlers["yt"] = async ({ sock, msg, parts, text }) => {
 handlers["play"] = handlers["song"] = handlers["mp3"] = async ({ sock, msg, parts, text, cmd }) => {
   if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${cmd} <query|url>`);
   if (text.startsWith("http")) await downloadMedia(sock, msg, parts[0], "audio");
-  else await youtubeSearch(sock, msg, text);
+  else await youtubeSearch(sock, msg, text, "audio");
 };
 
 handlers["video"] = handlers["mp4"] = async ({ sock, msg, parts, text, cmd }) => {
   if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${cmd} <query|url>`);
   if (text.startsWith("http")) await downloadMedia(sock, msg, parts[0], "video", pickQuality(parts[1]));
-  else await youtubeSearch(sock, msg, text);
+  else await youtubeSearch(sock, msg, text, "video");
 };
 
 // TikTok / Instagram / Facebook (+ .reel) — straight link downloads
