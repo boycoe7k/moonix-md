@@ -355,6 +355,11 @@ const kickButtons = [
   }},
 ];
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['tagadmins', 'tagbots', 'groupstats', 'topmembers', 'membercount', 'groupavatar', 'setrules', 'rules', 'chatmute', 'antiflood', 'clearwarn']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = Object.assign({
   category: "group",
   commands: handlers,

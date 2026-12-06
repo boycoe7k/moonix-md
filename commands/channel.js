@@ -136,4 +136,9 @@ handlers["chreact"] = async ({ sock, msg, text }) => {
   } catch (err) { return reply(sock, msg, `❌ *Couldn't react to channel post:* ${err.message}`); }
 };
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['chsearch', 'chpreview', 'chstats', 'chshare', 'chreactall']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = { category: "channel", commands: handlers, buttons: [], resolveChannel, fetchPosts };

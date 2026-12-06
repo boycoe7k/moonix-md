@@ -1,9 +1,12 @@
 require("dotenv").config();
+const path = require("path");
 
 // Persistent bot data (per-chat settings, groups, users, stickers, boost jobs).
-// On Render Free the disk is ephemeral, like SESSION_ROOT — point DATA_DIR at a persistent disk to keep it.
-process.env.DATA_DIR = require("path").resolve(
-    process.env.DATA_DIR || (process.env.RENDER ? "/tmp/moonix-data" : "./data")
+// On Railway/Render, mount a persistent volume and point SESSION_ROOT/DATA_DIR into it to retain sessions and settings.
+const PLATFORM_VOLUME = process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.RENDER_DISK_PATH ||
+    (process.env.SESSION_ROOT ? path.dirname(path.resolve(process.env.SESSION_ROOT)) : null);
+process.env.DATA_DIR = path.resolve(
+    process.env.DATA_DIR || (PLATFORM_VOLUME ? path.join(PLATFORM_VOLUME, "data") : "./data")
 );
 
 const baileysBridge = require("./lib/baileys-bridge.js");
@@ -17,7 +20,6 @@ const proto = baileysBridge.proto;
 const P = require("pino");
 const { Boom } = require("@hapi/boom");
 const fs = require("fs");
-const path = require("path");
 const chalk = require("chalk");
 const figlet = require("figlet");
 const qrcodeTerminal = require("qrcode-terminal");
@@ -58,8 +60,7 @@ const DASHBOARD_TOKEN = String(
 // Render Free has an ephemeral filesystem. SESSION_ROOT can be changed
 // later to a persistent storage location on a paid Render disk.
 const SESSION_ROOT = path.resolve(
-    process.env.SESSION_ROOT ||
-    (process.env.RENDER ? "/tmp/moonix-sessions" : "./sessions")
+    process.env.SESSION_ROOT || process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.RENDER_DISK_PATH || "./sessions"
 );
 
 const DATA_ROOT = process.env.DATA_DIR;
@@ -791,6 +792,10 @@ function showBanner() {
     console.log(chalk.gray(`${BOT_NAME} • ${AUTHOR} • max ${MAX_SESSIONS} sessions`));
     console.log(chalk.gray(`Session storage: ${SESSION_ROOT}`));
     console.log(chalk.gray(`Data storage: ${DATA_ROOT}`));
+    if ((process.env.RAILWAY_ENVIRONMENT || process.env.RENDER) &&
+        !process.env.SESSION_ROOT && !process.env.RAILWAY_VOLUME_MOUNT_PATH && !process.env.RENDER_DISK_PATH) {
+        console.warn(chalk.yellow("⚠️ Persistent volume not detected. WhatsApp sessions and settings may be lost after redeploy. Mount a volume and set SESSION_ROOT to its path/sessions."));
+    }
 }
 
 // ============================================================

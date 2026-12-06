@@ -42,6 +42,11 @@ handlers["fact"] = async ({ sock, msg }) => {
   } catch { reply(sock, msg, "❌ *Couldn't fetch a fact right now.*"); }
 };
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['ship', 'roast', 'compliment', 'truth', 'dare', 'meme']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = Object.assign({
   category: "fun",
   commands: handlers,

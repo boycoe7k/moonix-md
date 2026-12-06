@@ -170,6 +170,11 @@ handlers["ssstik"] = async ({ sock, msg, jid, parts }) => {
 
 const exportsExtra = { downloadMedia };
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['songinfo', 'ytmp4', 'ytplaylist', 'tiktokslide', 'soundcloud', 'spotify', 'capcut', 'mediafire']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = Object.assign({
   category: "download",
   commands: handlers,

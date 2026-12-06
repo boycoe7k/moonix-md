@@ -18,7 +18,6 @@ const CATEGORIES = [
   { cmd: "channelmenu", title: "CHANNEL & STATUS", emoji: "📣", sections: [["📣 CHANNEL", "channel"], ["👻 GHOST STATUS", "ghost"]] },
   { cmd: "gamemenu", title: "FUN & GAMES", emoji: "🎮", sections: [["🎮 GAMES", "game"], ["😂 FUN", "fun"]] },
   { cmd: "ownermenu", title: "OWNER & BOOST", emoji: "🚀", sections: [["👑 OWNER", "owner"], ["🚀 BOOST (owner)", "boost"]] },
-  { cmd: "v22menu", title: "V2.2.0 FEATURES", emoji: "✧", sections: [["✧ V2.2.0 COMMANDS", "v22"]] },
 ];
 
 function sectionLines(file) {
@@ -75,7 +74,12 @@ function buildMenu(pushName, runtime) {
 const bannerImage = () => { try { return fs.readFileSync(MENU_IMAGE_PATH); } catch { return null; } };
 
 // Main menu: retain the banner and interactive category picker.
-handlers.menu = handlers.help = async ({ sock, msg, jid, startTime }) => {
+handlers.menu = handlers.help = async (ctx) => {
+  const { sock, msg, jid, startTime, db } = ctx;
+  const selected = db?.global?.().defaultMenu || "menu";
+  if (selected !== "menu" && typeof handlers[selected] === "function") {
+    return handlers[selected](ctx);
+  }
   const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}`;
   await sendButtons(sock, jid, msg, {
     raw: true, text, footer: menuFooter(), image: bannerImage() || undefined,

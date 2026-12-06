@@ -128,4 +128,9 @@ async function handleText(ctx) {
   return false;
 }
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['rps', 'wordle', 'trivia', 'mathbattle', 'hangman', 'guessanime', 'guesssong', 'leaderboard']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = { category: "game", commands: handlers, buttons: [], games, handleText };

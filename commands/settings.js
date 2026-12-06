@@ -64,6 +64,11 @@ handlers["settings"] = async ({ sock, msg, jid, db }) => {
   reply(sock, msg, out);
 };
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['setprefix', 'setbotname', 'setbio', 'setpp', 'language', 'timezone', 'autobio', 'autoblock']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = Object.assign({
   category: "settings",
   commands: handlers,

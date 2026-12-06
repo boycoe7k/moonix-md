@@ -103,6 +103,11 @@ handlers["delete"] = handlers["del"] = async ({ sock, msg, jid, isGroup }) => {
   }
 };
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['screenshot', 'ocr', 'imgsearch', 'passwordgen', 'base64', 'json', 'npm', 'ipinfo']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = Object.assign({
   category: "tools",
   commands: handlers,

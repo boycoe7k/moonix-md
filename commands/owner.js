@@ -110,6 +110,26 @@ handlers["setbotpp"] = async ({ sock, msg }) => {
 };
 
 
+
+// .setdefaultmenu / .sdm — choose which menu .menu opens by default.
+handlers.setdefaultmenu = handlers.sdm = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  const current = ctx.db.global().defaultMenu || "menu";
+  const labels = { menu: "Original Menu", menu2: "Menu 2", menu3: "Menu 3", menu4: "Menu 4", menu5: "Menu 5" };
+  return sendButtons(ctx.sock, ctx.jid, ctx.msg, {
+    text: `⚙️ *DEFAULT MENU SETTINGS*\n\nCurrent default: *${labels[current] || "Original Menu"}*\n\nChoose which menu should open when someone sends ${PREFIX}menu. Your choice can be changed any time.`,
+    footer: "MOONIX MD • Owner Settings",
+    buttons: [
+      { text: "Keep Existing Menu", id: "sdm_keep" },
+      { text: "Original Menu (Reset)", id: "sdm_menu" },
+      { text: "Menu 2", id: "sdm_menu2" },
+      { text: "Menu 3", id: "sdm_menu3" },
+      { text: "Menu 4", id: "sdm_menu4" },
+      { text: "Menu 5", id: "sdm_menu5" },
+    ],
+  });
+};
+
 // Additional owner utilities (all owner-gated).
 const ownerOnly = (ctx) => Boolean(ctx.isOwner || isOwnerMsg(ctx.msg));
 handlers["uptime"] = async (ctx) => {
@@ -179,8 +199,49 @@ handlers["announce"] = async (ctx) => {
   } catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
 };
 
+
+// MOONIX MD v2.2.0 additions — merged into this existing category.
+const v22Commands = require("../lib/v22-commands").commands;
+for (const name of ['pluginlist', 'pluginadd', 'pluginremove', 'sysinfo', 'apistatus', 'backup', 'maintenance']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+
 module.exports = Object.assign({
   category: "owner",
   commands: handlers,
-  buttons: (typeof buttons === "undefined" ? [] : buttons),
+  buttons: [{
+    prefix: "sdm_",
+    ownerOnly: true,
+    async run(ctx, buttonId) {
+      if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+      const selected = buttonId.slice("sdm_".length);
+      if (selected === "keep") {
+        const current = ctx.db.global().defaultMenu || "menu";
+        const names = { menu: "Original Menu", menu2: "Menu 2", menu3: "Menu 3", menu4: "Menu 4", menu5: "Menu 5" };
+        return reply(ctx.sock, ctx.msg, `✅ Keeping *${names[current] || "Original Menu"}* as the default. No changes made.`);
+      }
+      // Resetting to the original menu requires an explicit confirmation.
+      if (selected === "menu") {
+        return sendButtons(ctx.sock, ctx.jid, ctx.msg, {
+          text: "⚠️ *RESET DEFAULT MENU?*\n\nThis will change the default menu back to the Original Menu. The .menu2, .menu3, .menu4 and .menu5 commands will remain available.\n\nDo you want to continue?",
+          footer: "MOONIX MD • Confirm Reset",
+          buttons: [
+            { text: "Confirm Reset", id: "sdm_confirm_reset" },
+            { text: "Cancel", id: "sdm_cancel_reset" },
+          ],
+        });
+      }
+      if (selected === "confirm_reset") {
+        ctx.db.setGlobal("defaultMenu", "menu");
+        return reply(ctx.sock, ctx.msg, `✅ *Default menu reset to Original Menu.*\n\n${PREFIX}menu will now open the Original Menu. You can change it anytime with ${PREFIX}sdm.`);
+      }
+      if (selected === "cancel_reset") {
+        const current = ctx.db.global().defaultMenu || "menu";
+        const names = { menu: "Original Menu", menu2: "Menu 2", menu3: "Menu 3", menu4: "Menu 4", menu5: "Menu 5" };
+        return reply(ctx.sock, ctx.msg, `↩️ *Reset cancelled.*\n\nYour default menu remains *${names[current] || "Original Menu"}*. No changes made.`);
+      }
+      if (!["menu2", "menu3", "menu4", "menu5"].includes(selected)) return;
+      ctx.db.setGlobal("defaultMenu", selected);
+      const names = { menu: "Original Menu", menu2: "Menu 2", menu3: "Menu 3", menu4: "Menu 4", menu5: "Menu 5" };
+      return reply(ctx.sock, ctx.msg, `✅ *Default menu updated to ${names[selected]}.*\n\nFrom now on, ${PREFIX}menu will open this menu. You can change it anytime with ${PREFIX}sdm.\n\nThe direct commands ${PREFIX}menu2–${PREFIX}menu5 still work.`);
+    }
+  }],
 }, typeof exportsExtra === "undefined" ? {} : exportsExtra);

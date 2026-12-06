@@ -106,8 +106,17 @@ Send `.menu` in WhatsApp for the full list. To add a command, add it to the matc
 
 ## MOONIX MD v2.2.0
 
-This release adds the V2.2.0 command pack (`.v22menu`) with additional group utilities,
-metadata/search helpers, developer tools, AI text helpers, games, owner diagnostics,
-and channel helpers. Commands that depend on provider credentials or unsupported
-Baileys capabilities report that limitation rather than claiming success. See the
-V2.2.0 menu for the available command list.
+This release distributes the v2.2.0 command additions across the existing
+Downloads, Group, Tools, AI, Search, Fun, Games, Owner, Settings, and Channel
+categories. No standalone v2.2.0 category or `.v22menu` command is created.
+Open the existing category menus (for example `.dlmenu`, `.groupmenu`,
+`.toolsmenu`, `.aimenu`, `.searchmenu`, `.gamemenu`, `.ownermenu`, and
+`.channelmenu`) to browse the commands. Existing commands take priority if a
+name already exists in the project.
+
+
+### v2.2.0 hotfix — view-once and private chats
+- `.vv` now attempts media refresh using the original wrapped WhatsApp message before falling back to a synthetic media message.
+- View-once downloads use the refreshed media node directly and retain Baileys' re-upload fallback.
+- Message normalization now unwraps `deviceSentMessage` and `editedMessage` containers, improving command parsing for messages delivered from linked devices/private chats.
+- If WhatsApp cannot provide a fresh media path, `.vv` now returns a clearer expiry/device-availability explanation.
