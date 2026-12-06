@@ -103,3 +103,11 @@ Send `.menu` in WhatsApp for the full list. To add a command, add it to the matc
 - `.chunfollow <channel link|code|JID>` — unfollow a channel using the connected account.
 - `.chposts <channel link|code|JID> [1-10]` — display recent channel posts.
 - `.chreact <channel link|code|JID> [emoji]` — react to the latest channel post (defaults to ❤️).
+
+## MOONIX MD v2.2.0
+
+This release adds the V2.2.0 command pack (`.v22menu`) with additional group utilities,
+metadata/search helpers, developer tools, AI text helpers, games, owner diagnostics,
+and channel helpers. Commands that depend on provider credentials or unsupported
+Baileys capabilities report that limitation rather than claiming success. See the
+V2.2.0 menu for the available command list.

@@ -18,6 +18,7 @@ const CATEGORIES = [
   { cmd: "channelmenu", title: "CHANNEL & STATUS", emoji: "📣", sections: [["📣 CHANNEL", "channel"], ["👻 GHOST STATUS", "ghost"]] },
   { cmd: "gamemenu", title: "FUN & GAMES", emoji: "🎮", sections: [["🎮 GAMES", "game"], ["😂 FUN", "fun"]] },
   { cmd: "ownermenu", title: "OWNER & BOOST", emoji: "🚀", sections: [["👑 OWNER", "owner"], ["🚀 BOOST (owner)", "boost"]] },
+  { cmd: "v22menu", title: "V2.2.0 FEATURES", emoji: "✧", sections: [["✧ V2.2.0 COMMANDS", "v22"]] },
 ];
 
 function sectionLines(file) {

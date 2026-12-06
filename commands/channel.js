@@ -136,4 +136,4 @@ handlers["chreact"] = async ({ sock, msg, text }) => {
   } catch (err) { return reply(sock, msg, `❌ *Couldn't react to channel post:* ${err.message}`); }
 };
 
-module.exports = { category: "channel", commands: handlers, buttons: [] };
+module.exports = { category: "channel", commands: handlers, buttons: [], resolveChannel, fetchPosts };
