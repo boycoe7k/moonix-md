@@ -39,6 +39,30 @@ handlers["add"] = async function (ctx) {
   }
 };
 
+// .creategc <group name> | <phone> <phone> ... — create a group from a DM or group.
+handlers["creategc"] = async function (ctx) {
+  const { sock, msg, text, isOwner } = ctx;
+  if (!isOwner) return reply(sock, msg, "❌ *Owner only.*");
+
+  const [rawName, rawMembers = ""] = String(text || "").split("|");
+  const members = rawMembers.match(/\d{7,15}/g) || [];
+  const name = rawName.trim();
+  if (!name) return reply(sock, msg, `❓ *Usage:* ${PREFIX}creategc Group Name | 15551234567 15557654321`);
+
+  try {
+    const unique = [...new Set(members)].map((number) => `${number}@s.whatsapp.net`);
+    const created = await sock.groupCreate(name, unique);
+    const groupJid = created?.id;
+    let link = "";
+    if (groupJid && typeof sock.groupInviteCode === "function") {
+      try { link = `\n🔗 https://chat.whatsapp.com/${await sock.groupInviteCode(groupJid)}`; } catch {}
+    }
+    return reply(sock, msg, `✅ *Group created:* ${created?.subject || name}${groupJid ? `\n🆔 ${groupJid}` : ""}${link}`);
+  } catch (error) {
+    return reply(sock, msg, `❌ *Group creation failed:* ${error.message}`);
+  }
+};
+
 async function runKickProcess(sock, jid, msg, targets) {
   if (activeKicks.has(jid)) return reply(sock, msg, `⚠️ *A kick process is already running in this group.* Use \`${PREFIX}kill\` to stop it first.`);
   const state = { cancelled: false, removed: 0, total: targets.length };
@@ -209,6 +233,22 @@ const metaAiLib = require("../lib/metaai");
 
 // .vv — reveal a view-once photo / video / voice note (reply to it)
 handlers["vv"] = async (ctx) => revealViewOnce(ctx);
+
+// .vvt <text> — send text wrapped as a native WhatsApp view-once message.
+handlers["vvt"] = async ({ sock, msg, jid, text }) => {
+  if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}vvt Your text here`);
+  try {
+    const { generateWAMessageFromContent } = require("../lib/baileys-bridge");
+    const waMsg = generateWAMessageFromContent(
+      jid,
+      { viewOnceMessage: { message: { extendedTextMessage: { text } } } },
+      { quoted: msg, userJid: sock.user?.id }
+    );
+    await sock.relayMessage(jid, waMsg.message, { messageId: waMsg.key.id });
+  } catch (error) {
+    return reply(sock, msg, `❌ *Text view-once failed:* ${error.message}`);
+  }
+};
 
 // .gcstatus — post text/media as a group status (upgraded: lists, multi-group, colours, audience)
 handlers["gcstatus"] = (ctx) => groupStatusLib.run(ctx);
