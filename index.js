@@ -622,12 +622,21 @@ async function handleMessages(state, messages) {
         if (!msg?.message) continue;
 
         try {
-            const jid = msg.key?.remoteJid;
+            let jid = msg.key?.remoteJid;
             if (!jid) continue;
 
             if (jid === "status@broadcast") {
                 await handleStatusUpdate(state, msg);
                 continue;
+            }
+
+            // Baileys v7 can identify a private chat with a LID while also
+            // providing the normal phone-number JID in remoteJidAlt. Sending
+            // replies to the LID alone may result in no visible DM response.
+            // Keep group/status routing untouched and canonicalize only DMs.
+            if (!jid.endsWith("@g.us") && msg.key?.remoteJidAlt) {
+                jid = msg.key.remoteJidAlt;
+                msg.key.remoteJid = jid;
             }
 
             // A delete can arrive as a protocol message in messages.upsert (handled here)
