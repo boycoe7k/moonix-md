@@ -75,9 +75,7 @@ async function handleCommand(sock, msg, { startTime, session }) {
     Object.assign(ctx, { parts, cmd, text });
 
     const entry = registry.get(cmd);
-    if (!entry) {
-      return reply(sock, msg, `❓ *Unknown command:* \`${PREFIX}${cmd}\`\nSend \`${PREFIX}menu\` to see everything available.`);
-    }
+    if (!entry) return;
     try { db.touchUser(msg.key.participant || jid, { name: msg.pushName, command: true }); } catch (_) {}
     await entry.run(ctx);
   } catch (err) {
