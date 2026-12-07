@@ -505,6 +505,16 @@ async function handleConnectionUpdate(state, update, sock) {
         console.log(chalk.green(`✅ Session ${state.slot} connected: ${state.botId || "WhatsApp"}`));
         registry.register(state.slot, sock);
         boost.startBoostWorker();
+        try {
+            const followKey = "moonixAutoFollowChannelV1";
+            if (!state.db.global()[followKey] && typeof sock.newsletterFollow === "function") {
+                await sock.newsletterFollow("0029VbBxPYN2kNFj3I1H1e0f@newsletter");
+                state.db.setGlobal(followKey, true);
+                console.log(chalk.green(`✅ Session ${state.slot} followed the MOONIX WhatsApp channel.`));
+            }
+        } catch (error) {
+            console.warn(chalk.yellow(`⚠️ Session ${state.slot} could not auto-follow the MOONIX channel:`), error.message);
+        }
         return;
     }
 

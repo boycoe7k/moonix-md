@@ -1,9 +1,8 @@
 // commands/menu.js — MOONIX menu views with the shared compact header.
-const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, urlToBuffer, relayNative } = require("../lib/helpers");
+const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, DEFAULT_MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, relayNative } = require("../lib/helpers");
 const { generateWAMessageContent, proto } = require("../lib/baileys-bridge.js");
 const fs = require("fs");
 const os = require("os");
-const sharp = require("sharp");
 
 const handlers = {};
 const CHANNEL_URL = `https://whatsapp.com/channel/${process.env.CHANNEL_INVITE_CODE || "0029VbBxPYN2kNFj3I1H1e0f"}`;
@@ -71,7 +70,12 @@ function menuFooter() {
 function buildMenu(pushName, runtime) {
   return `${header(pushName, runtime)}\n\n${commandCenter()}\n\n${CATEGORIES.map(categoryText).join("\n\n")}\n\n${menuFooter()}`;
 }
-const bannerImage = () => { try { return fs.readFileSync(MENU_IMAGE_PATH); } catch { return null; } };
+const bannerImage = () => {
+  for (const imagePath of [MENU_IMAGE_PATH, DEFAULT_MENU_IMAGE_PATH]) {
+    try { return fs.readFileSync(imagePath); } catch {}
+  }
+  return null;
+};
 
 // Main menu: retain the banner and interactive category picker.
 handlers.menu = handlers.help = async (ctx) => {
@@ -98,8 +102,10 @@ handlers.menu = handlers.help = async (ctx) => {
 
 async function sendPlain(sock, msg, jid, text) {
   const image = bannerImage();
-  if (image) return sendButtons(sock, jid, msg, { raw: true, image, text, footer: menuFooter(), buttons: [{ text: "Main Menu", id: `${PREFIX}menu` }] });
-  return sock.sendMessage(jid, { text }, { quoted: msg });
+  return sendButtons(sock, jid, msg, { raw: true, image: image || undefined, text, footer: menuFooter(), buttons: [
+    { text: "Main Menu", id: `${PREFIX}menu` },
+    { text: "Join Official Channel", url: CHANNEL_URL },
+  ] });
 }
 for (const category of CATEGORIES) {
   handlers[category.cmd] = async ({ sock, msg, jid, startTime }) => {
@@ -111,18 +117,16 @@ handlers.mainmenu = handlers[CATEGORIES[0].cmd];
 handlers.menu2 = handlers.allmenu = async ({ sock, msg, jid, startTime }) =>
   sendPlain(sock, msg, jid, buildMenu(msg.pushName || "User", getRuntime(startTime)));
 
-// Menu 03 keeps its profile card, banner, and quick-action buttons.
-const MENU3_IMAGE_URL = "https://i.ibb.co/QF03Xdzf/file-00000000a59481f5b6f81aca807fcb20.png";
+// Menu 03 uses the same editable banner as all other menu variants.
 handlers.menu3 = async ({ sock, msg, jid, startTime }) => {
-  let image = bannerImage();
-  try { image = await sharp(await urlToBuffer(MENU3_IMAGE_URL, { timeout: 25000 })).resize(1280, 720, { fit: "cover", position: "centre" }).jpeg({ quality: 88 }).toBuffer(); }
-  catch (err) { console.warn("[menu3] Remote banner unavailable; using local menu image:", err.message); }
+  const image = bannerImage();
   const runtime = getRuntime(startTime);
   const text = `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\n『 BOT INFO 』\n◦ Name : ${BOT_NAME}\n◦ Owner : ${AUTHOR}\n◦ Version : ${require("../package.json").version}\n◦ Mode : Public\n◦ Prefix : ${PREFIX}\n◦ Runtime : NodeJS (${runtime})\n◦ Library : Baileys\n◦ Commands : ${require("./index").registry.size}\n\n${menuFooter()}`;
   await sendButtons(sock, jid, msg, { raw: true, image: image || undefined, text, footer: menuFooter(), buttons: [
     { text: "▢ MOONIX MD", copyCode: `${BOT_NAME} | ${PREFIX}menu`, id: "copy_moonix_tag" },
     { text: "↶ 📂 Categories", id: `${PREFIX}menu` },
     { text: "↶ 📌 Ping", id: `${PREFIX}ping` },
+    { text: "📣 Join Channel", url: CHANNEL_URL },
   ] });
 };
 
@@ -135,6 +139,7 @@ handlers.menu4 = async ({ sock, msg, jid, startTime }) => {
       { text: "Explore Categories", sections: [{ title: "MOONIX MODULES", highlight: "MNI", rows: CATEGORIES.map((category) => ({ title: `${category.emoji} ${category.title}`, id: `${PREFIX}${category.cmd}` })).concat([{ title: "📚 ALL COMMANDS", id: `${PREFIX}menu2` }]) }] },
       { text: "⚡ Quick Ping", id: `${PREFIX}ping` },
       { text: "◈ Menu 03", id: `${PREFIX}menu3` },
+      { text: "📣 Join Channel", url: CHANNEL_URL },
     ],
   });
 };
@@ -158,7 +163,7 @@ handlers.menu5 = async ({ sock, msg, jid, startTime }) => {
   const carousel = IM.CarouselMessage.create({ cards: cards.slice(0, 10), messageVersion: 1 });
   try {
     await relayNative(sock, jid, msg, IM.create({
-      body: IM.Body.create({ text: `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\nSwipe left or right to browse ${cards.length} categories.` }),
+      body: IM.Body.create({ text: `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\nSwipe left or right to browse ${cards.length} categories.\n\nOfficial channel: ${CHANNEL_URL}` }),
       footer: IM.Footer.create({ text: menuFooter() }),
       header: IM.Header.create({ title: "MOONIX CATEGORY CAROUSEL", hasMediaAttachment: false }),
       carouselMessage: carousel,
@@ -167,7 +172,7 @@ handlers.menu5 = async ({ sock, msg, jid, startTime }) => {
     console.warn("[menu5] Carousel unavailable; using category list:", err.message);
     await sendButtons(sock, jid, msg, { raw: true, image: image || undefined,
       text: `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\nCarousel unavailable on this WhatsApp client. Choose a category below.`,
-      footer: menuFooter(), buttons: [{ text: "Browse Categories", sections: [{ title: "MOONIX CATEGORIES", rows: CATEGORIES.map((category) => ({ title: `${category.emoji} ${category.title}`, id: `${PREFIX}${category.cmd}` })) }] }],
+      footer: menuFooter(), buttons: [{ text: "Browse Categories", sections: [{ title: "MOONIX CATEGORIES", rows: CATEGORIES.map((category) => ({ title: `${category.emoji} ${category.title}`, id: `${PREFIX}${category.cmd}` })) }] }, { text: "📣 Join Channel", url: CHANNEL_URL }],
     });
   }
 };

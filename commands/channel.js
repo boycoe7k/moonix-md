@@ -1,9 +1,25 @@
 // commands/channel.js — WhatsApp Channel commands.
-const { PREFIX, reply } = require("../lib/helpers");
+const { PREFIX, getContextInfo, getMessageText, isOwnerMsg, reply } = require("../lib/helpers");
 const handlers = {};
 const channelStatusLib = require("../lib/channelstatus");
 
 handlers["channelstatus"] = (ctx) => channelStatusLib.run(ctx);
+
+handlers["makech"] = handlers["createch"] = async (ctx) => {
+  if (!ctx.isOwner && !isOwnerMsg(ctx.msg)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  const [rawName, ...descriptionParts] = String(ctx.text || "").split("|");
+  const name = rawName.trim();
+  const description = descriptionParts.join("|").trim();
+  if (!name) return reply(ctx.sock, ctx.msg, `Usage: ${PREFIX}${ctx.cmd || "makech"} Channel name | optional description`);
+  if (typeof ctx.sock.newsletterCreate !== "function") return reply(ctx.sock, ctx.msg, "❌ This Baileys connection does not support channel creation.");
+  try {
+    const channel = await ctx.sock.newsletterCreate(name.slice(0, 100), description ? description.slice(0, 500) : undefined);
+    const id = channel?.id || channel?.jid || "";
+    const invite = channel?.invite || channel?.inviteCode || channel?.invite_code || "";
+    const link = /^https?:\/\//i.test(invite) ? invite : invite ? `https://whatsapp.com/channel/${invite}` : "";
+    return reply(ctx.sock, ctx.msg, `✅ *Channel created:* ${channel?.name || name}${id ? `\nID: ${id}` : ""}${link ? `\nLink: ${link}` : "\nThe API did not return an invite link; retrieve one from WhatsApp Channel settings."}`);
+  } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Channel creation failed: ${err.message}`); }
+};
 
 function getInviteCode(input = "") {
   const value = String(input).trim();
@@ -73,11 +89,13 @@ handlers["chinfo"] = async ({ sock, msg, text }) => {
   } catch (err) { return reply(sock, msg, `❌ ${err.message}`); }
 };
 
-// .chfollow <link|code|jid> — follow a channel from this connected account.
-handlers["chfollow"] = async ({ sock, msg, text }) => {
-  if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}chfollow <channel link|invite code|JID>`);
+// .follow / .chfollow — follow a channel using an argument or a quoted invite link.
+handlers["follow"] = handlers["chfollow"] = async ({ sock, msg, text }) => {
+  const quoted = getContextInfo(msg)?.quotedMessage;
+  const target = String(text || (quoted ? getMessageText({ message: quoted }) : "")).trim();
+  if (!target) return reply(sock, msg, `Reply to a message containing a WhatsApp Channel link with \`${PREFIX}follow\`, or use \`${PREFIX}follow <channel link|invite code|JID>\`.`);
   try {
-    const meta = await resolveChannel(sock, text);
+    const meta = await resolveChannel(sock, target);
     if (typeof sock.newsletterFollow !== "function") throw new Error("Following channels is not supported by this Baileys build.");
     await sock.newsletterFollow(meta.id);
     return reply(sock, msg, `✅ *Followed:* ${meta.name || "WhatsApp Channel"}`);

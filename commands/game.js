@@ -1,7 +1,6 @@
 // WhatsApp-native chat games. Boards and moves are sent as normal chat messages,
 // following the text-based game flow used by Knightbot-MD.
-const { PREFIX, getSender, numberOfJid, reply } = require("../lib/helpers");
-const { sendHtmlCard } = require("../lib/html-card");
+const { PREFIX, getSender, numberOfJid, reply, sendButtons } = require("../lib/helpers");
 const { gamesBase } = require("../lib/helpers");
 
 const games = new Map(); // chat JID -> active game
@@ -19,28 +18,13 @@ function playerTag(id) { return `@${numberOfJid(id)}`; }
 function activeGame(jid, kind) { const game = games.get(jid); return game?.kind === kind ? game : null; }
 
 handlers["arcade"] = async ({ sock, jid, msg }) => {
-  const baseUrl = gamesBase() || (process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL.replace(/\/$/, "") : "");
-  if (!baseUrl) return reply(sock, msg, "MOONIX ARCADE\n\nSet GAMES_BASE_URL to your public bot URL, then use .arcade again. The game hub is served from /games/.");
-  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-  *{box-sizing:border-box}body{margin:0;padding:18px;background:#10131b;color:#f5f7fb;font:15px Arial,sans-serif}
-  .wrap{max-width:520px;margin:auto}.brand{font-size:12px;letter-spacing:3px;color:#77e2bb}.hero{padding:20px;border:1px solid #2b3945;border-radius:18px;background:linear-gradient(145deg,#1b2930,#171a26)}
-  h1{margin:8px 0;font-size:27px}.muted{color:#aab7c2;line-height:1.5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
-  a{display:block;text-decoration:none;color:#f7fffb;background:#202d34;border:1px solid #344b50;padding:14px;border-radius:12px;font-weight:700}
-  a span{display:block;color:#9eb6b4;font-size:11px;font-weight:400;margin-top:5px}.foot{margin-top:15px;color:#82929d;font-size:11px}
-  </style></head><body><main class="wrap"><section class="hero"><div class="brand">MOONIX MD · ARCADE</div><h1>Choose your game</h1><div class="muted">A collection of lightweight browser games. Open a game below to start playing.</div><div class="grid">
-  <a href="${baseUrl}/games/snake.html">Snake<span>Classic arcade</span></a>
-  <a href="${baseUrl}/games/pong.html">Pong<span>Retro challenge</span></a>
-  <a href="${baseUrl}/games/breakout.html">Breakout<span>Break the wall</span></a>
-  <a href="${baseUrl}/games/memory.html">Memory<span>Test your recall</span></a>
-  <a href="${baseUrl}/games/tictactoe.html">Tic-Tac-Toe<span>Classic strategy</span></a>
-  <a href="${baseUrl}/games/index.html">All games<span>Explore the arcade</span></a>
-  </div><div class="foot">MOONIX MD · Game links open in your browser.</div></section></main></body></html>`;
-  try {
-    await sendHtmlCard(sock, jid, { title: "MOONIX ARCADE", html, trustedSources: ["nixel.dev"] });
-  } catch (error) {
-    console.error("[arcade] HTML rich response failed:", error.message);
-    return reply(sock, msg, `MOONIX ARCADE\n\nOpen the game hub: ${baseUrl}/games/`);
-  }
+  const baseUrl = gamesBase() || (process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL.replace(/\/$/, "") : "https://mxbot.netfy.co.zw");
+  const url = `${baseUrl}/games/`;
+  return sendButtons(sock, jid, msg, {
+    text: `🕹️ *MOONIX ARCADE*\n\nTap below to open the game gallery. If the button does not display, open this link:\n${url}`,
+    footer: "MOONIX MD • Arcade",
+    buttons: [{ text: "Open Arcade", url }],
+  });
 };
 
 handlers["game"] = handlers["games"] = async (ctx) => {

@@ -1,5 +1,5 @@
 // commands/group.js — group commands (split out of the old commands.js).
-const { OWNER, PREFIX, getContextInfo, getSender, numberOfJid, reply, requireGroupAdmin, wrapCaption, sendButtons } = require("../lib/helpers");
+const { OWNER, PREFIX, getContextInfo, getMessageText, getSender, numberOfJid, reply, requireGroupAdmin, wrapCaption, sendButtons } = require("../lib/helpers");
 const { runVideoOp } = require("../lib/editor");
 const KICKALL_DELAY_MS = parseInt(process.env.KICKALL_DELAY_MS || "4000", 10);
 
@@ -8,6 +8,8 @@ const KICKALL_DELAY_MS = parseInt(process.env.KICKALL_DELAY_MS || "4000", 10);
 // group-removal actions that can get the bot's WhatsApp account flagged.
 const activeKicks = new Map(); // jid -> { cancelled, removed, total }
 const pendingKicks = new Map(); // token -> { jid, targets, requester, createdAt }
+const pendingClones = new Map();
+const pendingDeletes = new Map();
 
 const handlers = {};
 
@@ -39,15 +41,35 @@ handlers["add"] = async function (ctx) {
   }
 };
 
+function extractGroupInviteCode(input = "") {
+  const value = String(input).trim();
+  const fromLink = value.match(/(?:https?:\/\/)?chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9_-]{10,64})/i)?.[1];
+  if (fromLink) return fromLink;
+  return /^[A-Za-z0-9_-]{10,64}$/.test(value) ? value : null;
+}
+
+handlers["join"] = async (ctx) => {
+  if (!ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ *Owner only.* The bot can only join groups when its owner requests it.");
+  const quoted = getContextInfo(ctx.msg)?.quotedMessage;
+  const input = String(ctx.text || (quoted ? getMessageText({ message: quoted }) : "")).trim();
+  const inviteCode = extractGroupInviteCode(input);
+  if (!inviteCode) return reply(ctx.sock, ctx.msg, `Reply to a message containing a WhatsApp group invite link with \`${PREFIX}join\`, or use \`${PREFIX}join <invite link>\`.`);
+  if (typeof ctx.sock.groupAcceptInvite !== "function") return reply(ctx.sock, ctx.msg, "❌ This Baileys connection does not support joining groups by invite link.");
+  try {
+    const groupJid = await ctx.sock.groupAcceptInvite(inviteCode);
+    return reply(ctx.sock, ctx.msg, `✅ MOONIX joined the group${groupJid ? ` (${groupJid})` : ""}.`);
+  } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Couldn't join that group: ${err.message}`); }
+};
+
 // .creategc <group name> | <phone> <phone> ... — create a group from a DM or group.
 handlers["creategc"] = async function (ctx) {
-  const { sock, msg, text, isOwner } = ctx;
+  const { sock, msg, text, isOwner, cmd } = ctx;
   if (!isOwner) return reply(sock, msg, "❌ *Owner only.*");
 
   const [rawName, rawMembers = ""] = String(text || "").split("|");
   const members = rawMembers.match(/\d{7,15}/g) || [];
   const name = rawName.trim();
-  if (!name) return reply(sock, msg, `❓ *Usage:* ${PREFIX}creategc Group Name | 15551234567 15557654321`);
+  if (!name) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${cmd || "creategc"} Group Name | 15551234567 15557654321`);
 
   try {
     const unique = [...new Set(members)].map((number) => `${number}@s.whatsapp.net`);
@@ -62,6 +84,7 @@ handlers["creategc"] = async function (ctx) {
     return reply(sock, msg, `❌ *Group creation failed:* ${error.message}`);
   }
 };
+handlers["makegc"] = handlers["creategc"];
 
 async function runKickProcess(sock, jid, msg, targets) {
   if (activeKicks.has(jid)) return reply(sock, msg, `⚠️ *A kick process is already running in this group.* Use \`${PREFIX}kill\` to stop it first.`);
@@ -79,7 +102,55 @@ async function runKickProcess(sock, jid, msg, targets) {
   await reply(sock, msg, state.cancelled
     ? `🛑 *Stopped.* Removed ${state.removed}/${state.total} before cancellation.`
     : `✅ *Done.* Removed ${state.removed}/${state.total} member(s).`);
+  return state;
 }
+
+const isBotParticipant = (participant, sock) => {
+  const ownIds = new Set([sock.user?.id, sock.user?.lid, sock.user?.id?.split(":")[0] + "@s.whatsapp.net"].filter(Boolean));
+  const ownNumbers = new Set([sock.user?.id, sock.user?.lid].filter(Boolean).map(numberOfJid));
+  return [participant?.id, participant?.phoneNumber, participant?.lid].some((id) => ownIds.has(id) || ownNumbers.has(numberOfJid(id)));
+};
+const isGroupBotAdmin = (meta, sock) => meta.participants.some((p) => isBotParticipant(p, sock) && Boolean(p.admin));
+const randomActionToken = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;
+
+handlers["gcclone"] = async (ctx) => {
+  if (!ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  if (!ctx.isGroup) return reply(ctx.sock, ctx.msg, "Use .gcclone inside the group you want to copy.");
+  try {
+    const meta = await ctx.sock.groupMetadata(ctx.jid);
+    const members = meta.participants.filter((p) => !isBotParticipant(p, ctx.sock));
+    if (!members.length) return reply(ctx.sock, ctx.msg, "No other members were found to include in the clone.");
+    const name = (ctx.text || `${meta.subject || "Group"} (copy)`).trim().slice(0, 100);
+    const token = randomActionToken();
+    pendingClones.set(token, { jid: ctx.jid, name, requester: getSender(ctx.msg), count: members.length });
+    setTimeout(() => pendingClones.delete(token), 2 * 60 * 1000).unref?.();
+    return sendButtons(ctx.sock, ctx.jid, ctx.msg, {
+      text: `⚠️ *CONFIRM GROUP CLONE*\n\nCreate *${name}* with ${members.length} other member(s) from *${meta.subject || "this group"}*? WhatsApp may not accept every participant automatically.\n\nConfirm only if you have permission to add those members.`,
+      footer: "MOONIX MD • Group Clone",
+      buttons: [{ text: "Confirm clone", id: `gcclone_confirm:${token}` }, { text: "Cancel", id: `gcclone_cancel:${token}` }],
+    });
+  } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Could not prepare group clone: ${err.message}`); }
+};
+
+handlers["delgc"] = async (ctx) => {
+  if (!ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  if (!ctx.isGroup) return reply(ctx.sock, ctx.msg, "Use .delgc inside the group to remove MOONIX from it.");
+  try {
+    const meta = await ctx.sock.groupMetadata(ctx.jid);
+    if (!isGroupBotAdmin(meta, ctx.sock)) return reply(ctx.sock, ctx.msg, "❌ MOONIX must be a group admin to remove members. Promote it first.");
+    const ownerNumber = numberOfJid(OWNER || "");
+    const requesterNumber = numberOfJid(getSender(ctx.msg));
+    const targets = meta.participants.filter((p) => !p.admin && !isBotParticipant(p, ctx.sock) && numberOfJid(p.id) !== ownerNumber && numberOfJid(p.id) !== requesterNumber);
+    const token = randomActionToken();
+    pendingDeletes.set(token, { jid: ctx.jid, requester: getSender(ctx.msg), count: targets.length });
+    setTimeout(() => pendingDeletes.delete(token), 2 * 60 * 1000).unref?.();
+    return sendButtons(ctx.sock, ctx.jid, ctx.msg, {
+      text: `⚠️ *CONFIRM GROUP CLEANUP*\n\nThis will remove ${targets.length} non-admin member(s) (excluding MOONIX, the requester, and configured owner), then make MOONIX leave. WhatsApp has no single API to delete a group; remaining admins/owner may keep it active.\n\nProceed?`,
+      footer: "MOONIX MD • Destructive Action",
+      buttons: [{ text: "Confirm cleanup", id: `delgc_confirm:${token}` }, { text: "Cancel", id: `delgc_cancel:${token}` }],
+    });
+  } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Could not prepare group cleanup: ${err.message}`); }
+};
 
 handlers["kickall"] = async function (ctx) {
   const { sock, msg, jid, isGroup } = ctx;
@@ -374,6 +445,67 @@ handlers["afterread"] = async ({ sock, msg }) => reply(sock, msg,
   "ℹ️ *After-read auto-delete isn't supported by WhatsApp/Baileys.*\n\nDeleting a message for everyone always displays WhatsApp's deleted-message notice. MOONIX won't pretend it can remove that notice. Use .vanish 24h / 7d / 90d for supported disappearing messages.");
 
 const kickButtons = [
+  { prefix: "gcclone_confirm:", run: async (ctx, id) => {
+    const token = id.slice("gcclone_confirm:".length), pending = pendingClones.get(token);
+    if (!pending || pending.jid !== ctx.jid) return reply(ctx.sock, ctx.msg, "⌛ This group-clone confirmation expired. Run .gcclone again.");
+    if (getSender(ctx.msg) !== pending.requester && !ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ Only the requester or bot owner can confirm.");
+    pendingClones.delete(token);
+    try {
+      const meta = await ctx.sock.groupMetadata(ctx.jid);
+      const members = meta.participants.filter((p) => !isBotParticipant(p, ctx.sock));
+      if (members.length !== pending.count) return reply(ctx.sock, ctx.msg, "The source group membership changed. Run .gcclone again to review the updated count.");
+      const created = await ctx.sock.groupCreate(pending.name, members.map((p) => p.id));
+      const groupJid = created?.id;
+      let link = "";
+      if (groupJid && typeof ctx.sock.groupInviteCode === "function") {
+        try { link = `\nInvite: https://chat.whatsapp.com/${await ctx.sock.groupInviteCode(groupJid)}`; } catch {}
+      }
+      return reply(ctx.sock, ctx.msg, `✅ Created *${created?.subject || pending.name}* with ${members.length} requested participant(s). WhatsApp may reject some additions.${link}`);
+    } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Group clone failed: ${err.message}`); }
+  }},
+  { prefix: "gcclone_cancel:", run: async (ctx, id) => {
+    const token = id.slice("gcclone_cancel:".length), pending = pendingClones.get(token);
+    if (!pending || pending.jid !== ctx.jid) return reply(ctx.sock, ctx.msg, "⌛ This confirmation expired or is invalid.");
+    if (getSender(ctx.msg) !== pending.requester && !ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ Only the requester or bot owner can cancel.");
+    pendingClones.delete(token);
+    return reply(ctx.sock, ctx.msg, "✖ Group clone cancelled; no group was created.");
+  }},
+  { prefix: "delgc_confirm:", run: async (ctx, id) => {
+    const token = id.slice("delgc_confirm:".length), pending = pendingDeletes.get(token);
+    if (!pending || pending.jid !== ctx.jid) return reply(ctx.sock, ctx.msg, "⌛ This cleanup confirmation expired. Run .delgc again.");
+    if (getSender(ctx.msg) !== pending.requester && !ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ Only the requester or bot owner can confirm.");
+    pendingDeletes.delete(token);
+    try {
+      if (activeKicks.has(ctx.jid)) return reply(ctx.sock, ctx.msg, "❌ Another removal process is active in this group; no cleanup was started. Run .delgc again afterward.");
+      const meta = await ctx.sock.groupMetadata(ctx.jid);
+      if (!isGroupBotAdmin(meta, ctx.sock)) return reply(ctx.sock, ctx.msg, "❌ MOONIX is no longer a group admin; nothing was removed.");
+      const ownerNumber = numberOfJid(OWNER || "");
+      const requesterNumber = numberOfJid(pending.requester || "");
+      const targets = meta.participants.filter((p) => !p.admin && !isBotParticipant(p, ctx.sock) && numberOfJid(p.id) !== ownerNumber && numberOfJid(p.id) !== requesterNumber);
+      if (targets.length !== pending.count) return reply(ctx.sock, ctx.msg, "The eligible membership changed. Run .delgc again to review the new count.");
+      if (targets.length) {
+        const result = await runKickProcess(ctx.sock, ctx.jid, ctx.msg, targets);
+        if (!result) return reply(ctx.sock, ctx.msg, "❌ Another removal process started; MOONIX will stay in the group.");
+        if (result?.cancelled) return reply(ctx.sock, ctx.msg, "Cleanup stopped; MOONIX will stay in the group.");
+      }
+      let remaining = 0;
+      try {
+        const after = await ctx.sock.groupMetadata(ctx.jid);
+        remaining = after.participants.filter((p) => !isBotParticipant(p, ctx.sock)).length;
+      } catch {}
+      await reply(ctx.sock, ctx.msg, remaining
+        ? `MOONIX is leaving now. ${remaining} other participant(s), including admins/owner, remain, so WhatsApp may keep the group active.`
+        : "The group is empty apart from MOONIX; it is leaving now. WhatsApp controls whether the group is fully removed.");
+      await ctx.sock.groupLeave(ctx.jid);
+    } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Group cleanup failed: ${err.message}`); }
+  }},
+  { prefix: "delgc_cancel:", run: async (ctx, id) => {
+    const token = id.slice("delgc_cancel:".length), pending = pendingDeletes.get(token);
+    if (!pending || pending.jid !== ctx.jid) return reply(ctx.sock, ctx.msg, "⌛ This confirmation expired or is invalid.");
+    if (getSender(ctx.msg) !== pending.requester && !ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ Only the requester or bot owner can cancel.");
+    pendingDeletes.delete(token);
+    return reply(ctx.sock, ctx.msg, "✖ Group cleanup cancelled; no members were removed.");
+  }},
   { prefix: "kickall_confirm:", run: async (ctx, id) => {
     const token = id.slice("kickall_confirm:".length), pending = pendingKicks.get(token);
     if (!pending || pending.jid !== ctx.jid) return reply(ctx.sock, ctx.msg, "⌛ *This confirmation expired or is invalid.* Run .kickall again.");

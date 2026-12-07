@@ -203,6 +203,7 @@ handlers["delsticker"] = async ({ sock, msg, jid, parts }) => {
 
 // .tostickervid — sound sticker (sticker + its own audio)
 handlers["tostickervid"] = (ctx) => require("../lib/soundsticker").run(ctx);
+handlers["saudio"] = (ctx) => require("../lib/soundsticker").runAudioSticker(ctx);
 
 module.exports = Object.assign({
   category: "media",

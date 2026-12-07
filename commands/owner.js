@@ -1,7 +1,10 @@
 // commands/owner.js — owner commands (split out of the old commands.js).
-const { AUTHOR, OWNER, PREFIX, botJid, getContextInfo, getQuotedOrDirectMedia, isOwnerMsg, reply, wrapCaption, sendButtons } = require("../lib/helpers");
+const { AUTHOR, OWNER, PREFIX, MENU_IMAGE_PATH, botJid, getContextInfo, getQuotedOrDirectMedia, isOwnerMsg, reply, wrapCaption, sendButtons } = require("../lib/helpers");
 const pairing = require("../lib/pairing");
 const sharp = require("sharp");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { unwrap } = require("../lib/message");
 
 const handlers = {};
 
@@ -109,6 +112,43 @@ handlers["setbotpp"] = async ({ sock, msg }) => {
   }
 };
 
+handlers["setmenuimg"] = handlers["setmi"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  const image = await getQuotedOrDirectMedia(ctx.msg, "image", ctx.sock);
+  if (!image) return reply(ctx.sock, ctx.msg, `Reply to an image or send one with \`${PREFIX}setmenuimg\` as its caption.`);
+  if (image.length > 15 * 1024 * 1024) return reply(ctx.sock, ctx.msg, "❌ Menu image must be 15 MB or smaller.");
+  try {
+    const output = await sharp(image, { limitInputPixels: 20_000_000 }).rotate().resize(1280, 720, { fit: "cover" }).jpeg({ quality: 88 }).toBuffer();
+    await fs.mkdir(path.dirname(MENU_IMAGE_PATH), { recursive: true });
+    const temp = `${MENU_IMAGE_PATH}.${process.pid}.tmp`;
+    await fs.writeFile(temp, output);
+    await fs.rename(temp, MENU_IMAGE_PATH);
+    return reply(ctx.sock, ctx.msg, "✅ *Menu image updated.* All menu variants now use the new banner.");
+  } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Could not update the menu image: ${err.message}`); }
+};
+
+handlers["getcode"] = async (ctx) => {
+  if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
+  if (ctx.isGroup) return reply(ctx.sock, ctx.msg, "For privacy, use .getcode in a private chat and reply to the message you want to inspect.");
+  const quoted = getContextInfo(ctx.msg)?.quotedMessage;
+  if (!quoted) return reply(ctx.sock, ctx.msg, `Reply to a message with \`${PREFIX}getcode\`.`);
+  const message = unwrap(quoted) || {};
+  const type = Object.keys(message).find((key) => /Message$/.test(key)) || (message.conversation ? "conversation" : "unknown");
+  const node = message[type] || {};
+  const payload = {
+    messageId: getContextInfo(ctx.msg)?.stanzaId || null,
+    type,
+    text: String(message.conversation || node.text || node.caption || "").slice(0, 1200) || null,
+    textTruncated: String(message.conversation || node.text || node.caption || "").length > 1200,
+    mimetype: node.mimetype || null,
+    fileName: node.fileName || null,
+    seconds: node.seconds || null,
+    fileLength: node.fileLength ? String(node.fileLength) : null,
+    timestamp: getContextInfo(ctx.msg)?.quotedMessage?.messageTimestamp || null,
+  };
+  return reply(ctx.sock, ctx.msg, `📦 *MESSAGE DATA*\n\n\`\`\`json\n${JSON.stringify(payload, null, 2)}\n\`\`\``);
+};
+
 
 
 // .setdefaultmenu / .sdm — choose which menu .menu opens by default.
@@ -184,6 +224,7 @@ handlers["leavegroup"] = async (ctx) => {
   try { await ctx.sock.groupLeave(ctx.jid); }
   catch (err) { return reply(ctx.sock, ctx.msg, `❌ ${err.message}`); }
 };
+handlers["leavegc"] = handlers["leavegroup"];
 handlers["announce"] = async (ctx) => {
   if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
   if (!ctx.text) return reply(ctx.sock, ctx.msg, `Usage: ${PREFIX}announce <message>`);
