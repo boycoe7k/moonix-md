@@ -1,5 +1,5 @@
 // commands/owner.js — owner commands (split out of the old commands.js).
-const { AUTHOR, OWNER, PREFIX, MENU_IMAGE_PATH, botJid, getContextInfo, getQuotedOrDirectMedia, isOwnerMsg, reply, wrapCaption, sendButtons } = require("../lib/helpers");
+const { AUTHOR, OWNER, PREFIX, botJid, getContextInfo, getQuotedOrDirectMedia, isOwnerMsg, reply, wrapCaption, sendButtons } = require("../lib/helpers");
 const pairing = require("../lib/pairing");
 const sharp = require("sharp");
 const fs = require("node:fs/promises");
@@ -25,11 +25,14 @@ handlers["pair"] = async ({ sock, msg, jid, text }) => {
 
 handlers["pairlimit"] = async (ctx) => {
   if (!ownerOnly(ctx)) return reply(ctx.sock, ctx.msg, "❌ *Owner only.*");
-  const value = Number(ctx.text);
-  if (!ctx.text) return reply(ctx.sock, ctx.msg, `Current global session limit: ${pairing.getPairLimit()}\nUsage: ${PREFIX}pairlimit <number>`);
+  const currentLimit = pairing.getPairLimit();
+  const raw = String(ctx.text || "").trim();
+  if (!raw) return reply(ctx.sock, ctx.msg, `Current global session limit: ${currentLimit ?? "unlimited"}\nUsage: ${PREFIX}pairlimit <number|unlimited>`);
   try {
-    pairing.setPairLimit(value);
-    return reply(ctx.sock, ctx.msg, `✅ *Global pairing limit set to ${value} sessions.* New users can pair until that total is reached.`);
+    const value = pairing.setPairLimit(/^unlimited$/i.test(raw) ? null : Number(raw));
+    return reply(ctx.sock, ctx.msg, value == null
+      ? "✅ *Session pairing is unlimited.* The VPS’s available resources are the practical limit."
+      : `✅ *Global pairing limit set to ${value} sessions.* New accounts can pair until that total is reached.`);
   } catch (error) {
     return reply(ctx.sock, ctx.msg, `❌ ${error.message}`);
   }
@@ -119,11 +122,14 @@ handlers["setmenuimg"] = handlers["setmi"] = async (ctx) => {
   if (image.length > 15 * 1024 * 1024) return reply(ctx.sock, ctx.msg, "❌ Menu image must be 15 MB or smaller.");
   try {
     const output = await sharp(image, { limitInputPixels: 20_000_000 }).rotate().resize(1280, 720, { fit: "cover" }).jpeg({ quality: 88 }).toBuffer();
-    await fs.mkdir(path.dirname(MENU_IMAGE_PATH), { recursive: true });
-    const temp = `${MENU_IMAGE_PATH}.${process.pid}.tmp`;
+    const sessionDir = ctx.session?.db?.dir;
+    if (!sessionDir) throw new Error("The active account's session storage is unavailable.");
+    const menuImagePath = path.join(sessionDir, "moonix-menu.jpg");
+    await fs.mkdir(path.dirname(menuImagePath), { recursive: true });
+    const temp = `${menuImagePath}.${process.pid}.tmp`;
     await fs.writeFile(temp, output);
-    await fs.rename(temp, MENU_IMAGE_PATH);
-    return reply(ctx.sock, ctx.msg, "✅ *Menu image updated.* All menu variants now use the new banner.");
+    await fs.rename(temp, menuImagePath);
+    return reply(ctx.sock, ctx.msg, `✅ *Menu image updated for this linked account only* (session ${ctx.session.slot ?? "active"}).`);
   } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Could not update the menu image: ${err.message}`); }
 };
 

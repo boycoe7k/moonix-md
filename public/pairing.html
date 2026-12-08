@@ -67,9 +67,9 @@ ol{margin:12px 0 0;padding-left:20px;color:var(--m);font-size:13px;line-height:1
 
  <section class="card">
   <h2>Pair a device</h2>
-  <div class="muted">Pick a slot, enter your number with country code, and get your code.</div>
-  <label>Session slot</label>
-  <div class="seg" id="seg"></div>
+  <div class="muted">Enter your number with country code. Leave the slot blank to auto-assign the next free account slot.</div>
+  <label>Session slot (optional)</label>
+  <input id="slot" type="number" min="1" step="1" inputmode="numeric" placeholder="Auto-assign next available">
   <label>WhatsApp number</label>
   <input id="phone" inputmode="numeric" autocomplete="tel" placeholder="e.g. 2348012345678 (no + or spaces)">
   <button class="go" id="go">Generate pairing code</button>
@@ -81,15 +81,14 @@ ol{margin:12px 0 0;padding-left:20px;color:var(--m);font-size:13px;line-height:1
 </main>
 <div class="toast" id="toast"></div>
 <script>
-const $=id=>document.getElementById(id);let slot=1,timer=null,lastOpen={},first=true,slotLimit=0;
+const $=id=>document.getElementById(id);let timer=null,lastOpen={},first=true;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1800)}
-function renderSlotButtons(max){if(slotLimit===max)return;slotLimit=max;if(slot>max)slot=1;$('seg').innerHTML=Array.from({length:max},(_,i)=>`<button class="${i+1===slot?'on':''}" data-s="${i+1}">Slot ${i+1}</button>`).join('');document.querySelectorAll('#seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#seg button').forEach(x=>x.classList.remove('on'));b.classList.add('on');slot=+b.dataset.s})}
 function confetti(){const c=['#ff6fb5','#7dffb2','#6a5cff','#ffd166'];for(let i=0;i<60;i++){const e=document.createElement('i');e.className='confetti';e.style.left=Math.random()*100+'vw';e.style.background=c[i%4];e.style.animationDelay=Math.random()*.6+'s';document.body.appendChild(e);setTimeout(()=>e.remove(),3200)}}
-function showCode(code){
+function showCode(code,slotNumber){
  clearInterval(timer);const r=$('res');r.style.display='block';
  const chars=[...code.replace('-','')];
- let h='<div class="muted">Your pairing code</div><div class="codebox">';
+ let h='<div class="muted">Pairing code · account slot '+esc(slotNumber)+'</div><div class="codebox">';
  chars.forEach((c,i)=>{if(i==4)h+='<span class="dash" style="animation-delay:'+i*.07+'s">-</span>';h+='<span class="ch" style="animation-delay:'+i*.07+'s">'+esc(c)+'</span>'});
  h+='</div><button class="copy" id="cp">Copy code</button><div class="bar"><b id="pb"></b></div><div class="muted" id="left"></div>'+
  '<ol><li>Open <b>WhatsApp</b> on the phone with that number</li><li>Tap <b>Linked devices</b> then <b>Link a device</b></li><li>Choose <b>Link with phone number instead</b></li><li>Enter the code above. Keep this page open.</li></ol>';
@@ -100,12 +99,12 @@ function showCode(code){
 }
 $('go').onclick=async()=>{
  const b=$('go'),r=$('res');b.disabled=true;b.innerHTML='<span class="spin"></span>Generating...';r.style.display='none';
- try{const x=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slot,phone:$('phone').value})});
-  const d=await x.json();if(!x.ok)throw new Error(d.error||'Pairing failed');showCode(d.code);refresh();
+ try{const body={phone:$('phone').value};if($('slot').value.trim())body.slot=Number($('slot').value);const x=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await x.json();if(!x.ok)throw new Error(d.error||'Pairing failed');showCode(d.code,d.slot);refresh();
  }catch(e){r.style.display='block';r.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
  finally{b.disabled=false;b.textContent='Generate pairing code'}};
-async function refresh(){try{const d=await (await fetch('/api/sessions')).json();if(!d.success)return;renderSlotButtons(d.maxSessions||3);
- $('slots').innerHTML=d.sessions.map(s=>{const st=s.connection==='open'?'open':(s.pairingCode?'pairing':'');
+async function refresh(){try{const d=await (await fetch('/api/sessions')).json();if(!d.success)return;const available=d.nextSlot==null?'No free slot':`Next available: ${d.nextSlot}`;const limit=d.unlimited?'No fixed session cap (VPS resources apply)':`Configured limit: ${esc(d.maxSessions)}`;
+ $('slots').innerHTML='<div class="slot"><div><b>'+esc(available)+'</b><div class="muted">'+limit+'</div></div><span class="pill">PAIRING</span></div>'+d.sessions.map(s=>{const st=s.connection==='open'?'open':(s.pairingCode?'pairing':'');
   const label=s.connection==='open'?'Connected':s.pairingCode?'Waiting for code':s.connection==='idle'?'Empty':s.connection;
   if(s.connection==='open'&&!lastOpen[s.slot]&&!first){confetti();toast('Slot '+s.slot+' linked');clearInterval(timer);$('res').style.display='none'}
   lastOpen[s.slot]=s.connection==='open';

@@ -183,7 +183,7 @@ const buttons = [{
 
 // MOONIX MD v2.2.0 additions — merged into this existing category.
 const v22Commands = require("../lib/v22-commands").commands;
-for (const name of ['movie', 'anime', 'manga', 'githubsearch', 'npmsearch', 'wallpaper', 'musicsearch', 'githubuser', 'website', 'ogdata', 'reddit', 'threads', 'tiktokuser', 'instauser']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+for (const name of ['movie', 'anime', 'manga', 'githubsearch', 'npmsearch', 'musicsearch', 'githubuser', 'website', 'ogdata', 'reddit', 'threads', 'tiktokuser', 'instauser']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
 
 module.exports = Object.assign({
   category: "search",

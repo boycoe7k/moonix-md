@@ -327,6 +327,10 @@ handlers["gcstatus"] = (ctx) => groupStatusLib.run(ctx);
 // Shared chat themes, handled by the replacement theme implementation.
 handlers["wtheme"] = ({ sock, jid, msg }) => chatThemeLib.chatThemeCommand(sock, jid, msg, "wtheme");
 handlers["btheme"] = ({ sock, jid, msg }) => chatThemeLib.chatThemeCommand(sock, jid, msg, "btheme");
+handlers["wallpaper"] = ({ sock, jid, msg }) => chatThemeLib.chatThemeCommand(sock, jid, msg, "wallpaper");
+handlers["theme"] = ({ sock, jid, msg }) => chatThemeLib.chatThemeCommand(sock, jid, msg, "theme");
+handlers["bubblecolor"] = ({ sock, jid, msg }) => chatThemeLib.chatThemeCommand(sock, jid, msg, "bubblecolor");
+handlers["themecheck"] = ({ sock, jid, msg }) => chatThemeLib.themeCheck(sock, jid, msg);
 
 // Meta AI membership commands. Keep .meta reserved for the existing group-meta watcher.
 handlers["addmeta"] = (ctx) => metaAiLib.add(ctx);

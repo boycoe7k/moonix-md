@@ -1,7 +1,8 @@
 // commands/menu.js — MOONIX menu views with the shared compact header.
-const { AUTHOR, BOT_NAME, MENU_IMAGE_PATH, DEFAULT_MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, relayNative } = require("../lib/helpers");
+const { AUTHOR, BOT_NAME, DEFAULT_MENU_IMAGE_PATH, PREFIX, getRuntime, sendButtons, relayNative } = require("../lib/helpers");
 const { generateWAMessageContent, proto } = require("../lib/baileys-bridge.js");
 const fs = require("fs");
+const path = require("path");
 const os = require("os");
 
 const handlers = {};
@@ -70,8 +71,9 @@ function menuFooter() {
 function buildMenu(pushName, runtime) {
   return `${header(pushName, runtime)}\n\n${commandCenter()}\n\n${CATEGORIES.map(categoryText).join("\n\n")}\n\n${menuFooter()}`;
 }
-const bannerImage = () => {
-  for (const imagePath of [MENU_IMAGE_PATH, DEFAULT_MENU_IMAGE_PATH]) {
+const bannerImage = (session) => {
+  const sessionImage = session?.db?.dir ? path.join(session.db.dir, "moonix-menu.jpg") : null;
+  for (const imagePath of [sessionImage, DEFAULT_MENU_IMAGE_PATH].filter(Boolean)) {
     try { return fs.readFileSync(imagePath); } catch {}
   }
   return null;
@@ -79,14 +81,14 @@ const bannerImage = () => {
 
 // Main menu: retain the banner and interactive category picker.
 handlers.menu = handlers.help = async (ctx) => {
-  const { sock, msg, jid, startTime, db } = ctx;
+  const { sock, msg, jid, startTime, db, session } = ctx;
   const selected = db?.global?.().defaultMenu || "menu";
   if (selected !== "menu" && typeof handlers[selected] === "function") {
     return handlers[selected](ctx);
   }
   const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}`;
   await sendButtons(sock, jid, msg, {
-    raw: true, text, footer: menuFooter(), image: bannerImage() || undefined,
+    raw: true, text, footer: menuFooter(), image: bannerImage(session) || undefined,
     messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, divider_indices: [0, 1, 2], list_title: `${BOT_NAME} Menu`, button_title: "Developer" } },
     buttons: [
       { text: "Select Menu Category", sections: [{ title: "Choose A Category", highlight: BOT_NAME.toUpperCase(), rows: [
@@ -100,26 +102,26 @@ handlers.menu = handlers.help = async (ctx) => {
   });
 };
 
-async function sendPlain(sock, msg, jid, text) {
-  const image = bannerImage();
+async function sendPlain(sock, msg, jid, text, session) {
+  const image = bannerImage(session);
   return sendButtons(sock, jid, msg, { raw: true, image: image || undefined, text, footer: menuFooter(), buttons: [
     { text: "Main Menu", id: `${PREFIX}menu` },
     { text: "Join Official Channel", url: CHANNEL_URL },
   ] });
 }
 for (const category of CATEGORIES) {
-  handlers[category.cmd] = async ({ sock, msg, jid, startTime }) => {
+  handlers[category.cmd] = async ({ sock, msg, jid, startTime, session }) => {
     const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}\n\n╭━━〔 ${category.emoji} ${category.title} 〕━━╮\n┃ Use ${PREFIX}menu to return\n╰━━━━━━━━━━━━━━━━━━━━━━━╯\n\n${categoryText(category)}\n\n${menuFooter()}`;
-    await sendPlain(sock, msg, jid, text);
+    await sendPlain(sock, msg, jid, text, session);
   };
 }
 handlers.mainmenu = handlers[CATEGORIES[0].cmd];
-handlers.menu2 = handlers.allmenu = async ({ sock, msg, jid, startTime }) =>
-  sendPlain(sock, msg, jid, buildMenu(msg.pushName || "User", getRuntime(startTime)));
+handlers.menu2 = handlers.allmenu = async ({ sock, msg, jid, startTime, session }) =>
+  sendPlain(sock, msg, jid, buildMenu(msg.pushName || "User", getRuntime(startTime)), session);
 
 // Menu 03 uses the same editable banner as all other menu variants.
-handlers.menu3 = async ({ sock, msg, jid, startTime }) => {
-  const image = bannerImage();
+handlers.menu3 = async ({ sock, msg, jid, startTime, session }) => {
+  const image = bannerImage(session);
   const runtime = getRuntime(startTime);
   const text = `${header(msg.pushName || "User", runtime)}\n\n${commandCenter()}\n\n『 BOT INFO 』\n◦ Name : ${BOT_NAME}\n◦ Owner : ${AUTHOR}\n◦ Version : ${require("../package.json").version}\n◦ Mode : Public\n◦ Prefix : ${PREFIX}\n◦ Runtime : NodeJS (${runtime})\n◦ Library : Baileys\n◦ Commands : ${require("./index").registry.size}\n\n${menuFooter()}`;
   await sendButtons(sock, jid, msg, { raw: true, image: image || undefined, text, footer: menuFooter(), buttons: [
@@ -131,9 +133,9 @@ handlers.menu3 = async ({ sock, msg, jid, startTime }) => {
 };
 
 // Menu 04 retains its native category picker and image.
-handlers.menu4 = async ({ sock, msg, jid, startTime }) => {
+handlers.menu4 = async ({ sock, msg, jid, startTime, session }) => {
   const text = `${header(msg.pushName || "User", getRuntime(startTime))}\n\n${commandCenter()}\n\n╭━━〔 MOONIX NATIVE INTERFACE 〕━━╮\n┃ MENU 04 • MNI v1.0\n╰━━━━━━━━━━━━━━━━━━━━━━━╯\n\nSelect a module to open its command space.`;
-  await sendButtons(sock, jid, msg, { raw: true, image: bannerImage() || undefined, text, footer: menuFooter(),
+  await sendButtons(sock, jid, msg, { raw: true, image: bannerImage(session) || undefined, text, footer: menuFooter(),
     messageParams: { bottom_sheet: { in_thread_buttons_limit: 2, list_title: "MNI • Modules", button_title: "Explore Moonix" } },
     buttons: [
       { text: "Explore Categories", sections: [{ title: "MOONIX MODULES", highlight: "MNI", rows: CATEGORIES.map((category) => ({ title: `${category.emoji} ${category.title}`, id: `${PREFIX}${category.cmd}` })).concat([{ title: "📚 ALL COMMANDS", id: `${PREFIX}menu2` }]) }] },
@@ -145,9 +147,9 @@ handlers.menu4 = async ({ sock, msg, jid, startTime }) => {
 };
 
 // Menu 05 retains the swipeable category carousel.
-handlers.menu5 = async ({ sock, msg, jid, startTime }) => {
+handlers.menu5 = async ({ sock, msg, jid, startTime, session }) => {
   const IM = proto.Message.InteractiveMessage;
-  const image = bannerImage();
+  const image = bannerImage(session);
   const runtime = getRuntime(startTime);
   let imageMessage = null;
   if (image) {

@@ -49,7 +49,7 @@ async function handleCommand(sock, msg, { startTime, session }) {
     // Process prefixed commands in DMs sent by the bot account too. WhatsApp marks
     // self-chats as `fromMe`, while group commands from other members are not marked
     // that way; skipping `fromMe` here made the bot appear group-only in self-DMs.
-    if (rawText.startsWith(PREFIX) && !isInteractiveReply(msg) && !allowCommand(msg.key.participant || jid)) return;
+    if (rawText.startsWith(PREFIX) && !isInteractiveReply(msg) && !allowCommand(msg.key.participant || jid, session?.slot ?? sock.user?.id ?? "session")) return;
 
     if (!rawText.startsWith(PREFIX)) {
       // Button / list taps arrive as plain text ids (ps_..., boost_..., status_..., emoji_..., timer_...).

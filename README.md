@@ -2,14 +2,14 @@
 
 Multi-session WhatsApp bot built with Node.js, Express and Baileys.
 
-## 3-session architecture
+## Multi-session architecture
 
-Each Render deployment supports **up to 3 WhatsApp sessions**. Each slot has separate authentication state and connection handling.
+Session slots are allocated dynamically, with **no fixed software cap by default**. Each account has separate authentication state, data, and connection handling. The optional owner command `.pairlimit <number>` can set a finite cap; `.pairlimit unlimited` removes it. The number of sessions a VPS can run depends on available RAM, CPU, network capacity, and WhatsApp connection stability.
 
 Open the deployment URL to use the built-in pairing site:
 
-1. Select Session 1, 2, or 3.
-2. Enter the WhatsApp number with country code.
+1. Enter the WhatsApp number with country code.
+2. Leave the slot blank for automatic assignment, or enter a specific positive slot number.
 3. Generate the pairing code.
 4. In WhatsApp, open **Linked devices → Link a device → Link with phone number**.
 5. Enter the code.
