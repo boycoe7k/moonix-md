@@ -45,6 +45,29 @@ async function resolveChannel(sock, input) {
   return { ...meta, inviteCode: code };
 }
 
+// .chtransfere <channel link|invite code|JID> <phone number|@mention>
+handlers["chtransfere"] = handlers["chtransfer"] = async (ctx) => {
+  const { sock, msg, parts } = ctx;
+  if (!ctx.isOwner && !isOwnerMsg(msg)) return reply(sock, msg, "❌ *Owner only.* Channel ownership transfer is irreversible.");
+  const targetChannel = parts[0];
+  const mentionedJid = getContextInfo(msg)?.mentionedJid?.[0];
+  const targetInput = parts[1];
+  if (!targetChannel || (!targetInput && !mentionedJid)) {
+    return reply(sock, msg, `Usage: ${PREFIX}chtransfere <channel link|invite code|JID> <phone number|@mention>`);
+  }
+  const digits = String(targetInput || "").replace(/\D/g, "");
+  const newOwnerJid = mentionedJid || (digits.length >= 7 && digits.length <= 15 ? `${digits}@s.whatsapp.net` : null);
+  if (!newOwnerJid) return reply(sock, msg, "❌ Provide the new owner's full phone number with country code or mention them.");
+  if (typeof sock.newsletterChangeOwner !== "function") return reply(sock, msg, "❌ This Baileys connection does not support channel ownership transfer.");
+  try {
+    const meta = await resolveChannel(sock, targetChannel);
+    await sock.newsletterChangeOwner(meta.id, newOwnerJid);
+    const chatJid = msg.key?.remoteJid;
+    if (chatJid) return sock.sendMessage(chatJid, { text: `✅ Channel ownership transferred for *${meta.name || meta.id}* to @${newOwnerJid.split("@")[0]}.`, mentions: [newOwnerJid] }, { quoted: msg });
+    return reply(sock, msg, `✅ Channel ownership transferred for *${meta.name || meta.id}* to ${newOwnerJid}.`);
+  } catch (err) { return reply(sock, msg, `❌ *Couldn't transfer channel ownership:* ${err.message}`); }
+};
+
 async function fetchPosts(sock, jid, count = 5) {
   if (typeof sock.newsletterFetchMessages !== "function") throw new Error("Fetching channel posts is not supported by this Baileys build.");
   let posts;

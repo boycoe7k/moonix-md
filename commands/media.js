@@ -1,5 +1,5 @@
 // commands/media.js — media commands (split out of the old commands.js).
-const { PREFIX, getQuotedOrDirectMedia, getContextInfo, isOwnerMsg, reply, wait } = require("../lib/helpers");
+const { PREFIX, getQuotedOrDirectMedia, getContextInfo, numberOfJid, isOwnerMsg, reply, wait } = require("../lib/helpers");
 const { runImageOp } = require("../lib/editor");
 const sharp = require("sharp");
 
@@ -165,20 +165,20 @@ handlers["stickreact"] = handlers["reactmsg"] = async ({ sock, msg, jid, parts, 
     ? String(rawText).slice(String(rawText).indexOf(channelMatch[0]) + channelMatch[0].length).trim().split(/\s+/)[0]
     : parts[0];
   let quantity = parseInt(quantityText, 10) || 1;
-  if (quantity < 1 || quantity > 30) return reply(sock, msg, "⚠️ Use a quantity from 1 to 30.");
+  if (quantity < 1 || quantity > 15) return reply(sock, msg, "⚠️ Use a quantity from 1 to 15.");
   if (!channelMatch && !quotedId) return sock.sendMessage(jid, { text: `Reply to a message, then use *${PREFIX}stickreact 5*; or provide a channel post link:\n*${PREFIX}stickreact https://whatsapp.com/channel/<id>/<post-id> 5*` }, { quoted: msg });
   const db = loadStickers();
   const stickers = Object.values(db).filter((item) => item?.file && fs.existsSync(path.join(STICKER_DIR, item.file)));
   if (!stickers.length) return reply(sock, msg, `❌ No saved stickers. Reply to a sticker with ${PREFIX}savesticker first.`);
 
   const targetJid = channelMatch ? `${channelMatch[1]}@newsletter` : jid;
-  const ownerJid = String(sock.user?.id || "").split(":")[0].split("@")[0];
-  const quotedJid = String(quotedParticipant || "").split(":")[0].split("@")[0];
+  const ownParticipantIds = new Set([sock.user?.id, sock.user?.lid, sock.user?.id?.split(":")[0] + "@s.whatsapp.net"].filter(Boolean).map(numberOfJid));
+  const parentFromMe = Boolean(quotedParticipant && ownParticipantIds.has(numberOfJid(quotedParticipant)));
   const parentMessageKey = channelMatch
     ? { remoteJid: targetJid, fromMe: false, id: channelMatch[2] }
     : {
         remoteJid: jid,
-        fromMe: Boolean(jid.endsWith("@g.us") && ownerJid && quotedJid === ownerJid),
+        fromMe: parentFromMe,
         id: quotedId,
         ...(quotedParticipant ? { participant: quotedParticipant } : {}),
       };

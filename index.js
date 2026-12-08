@@ -618,19 +618,28 @@ async function handleGroupParticipants(state, update) {
 
     try {
         const metadata = await state.sock.groupMetadata(id);
-        for (const participant of participants) {
-            const number = participant.split("@")[0];
-            if (action === "add" && chat.welcome) {
-                await state.sock.sendMessage(id, {
-                    text: `👋 Welcome @${number} to *${metadata.subject}*!`,
-                    mentions: [participant]
-                });
-            }
-            if (action === "remove" && chat.goodbye) {
-                await state.sock.sendMessage(id, {
-                    text: `👋 Goodbye @${number}!`,
-                    mentions: [participant]
-                });
+        const targets = (Array.isArray(participants) ? participants : []).map((participant) =>
+            typeof participant === "string"
+                ? participant
+                : participant?.phoneNumber || participant?.id || participant?.jid || participant?.lid
+        ).filter((jid) => typeof jid === "string" && jid.includes("@"));
+        for (const participant of targets) {
+            const number = participant.split("@")[0].split(":")[0];
+            try {
+                if (action === "add" && chat.welcome) {
+                    await state.sock.sendMessage(id, {
+                        text: `👋 Welcome @${number} to *${metadata.subject || "the group"}*!`,
+                        mentions: [participant]
+                    });
+                }
+                if (action === "remove" && chat.goodbye) {
+                    await state.sock.sendMessage(id, {
+                        text: `👋 Goodbye @${number}!`,
+                        mentions: [participant]
+                    });
+                }
+            } catch (error) {
+                console.error(chalk.red(`Session ${state.slot} participant notice error:`), error);
             }
         }
     } catch (error) {

@@ -110,6 +110,7 @@ const isBotParticipant = (participant, sock) => {
   const ownNumbers = new Set([sock.user?.id, sock.user?.lid].filter(Boolean).map(numberOfJid));
   return [participant?.id, participant?.phoneNumber, participant?.lid].some((id) => ownIds.has(id) || ownNumbers.has(numberOfJid(id)));
 };
+const cloneParticipantJid = (participant) => participant?.phoneNumber || participant?.id || participant?.lid || "";
 const isGroupBotAdmin = (meta, sock) => meta.participants.some((p) => isBotParticipant(p, sock) && Boolean(p.admin));
 const randomActionToken = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;
 
@@ -118,14 +119,18 @@ handlers["gcclone"] = async (ctx) => {
   if (!ctx.isGroup) return reply(ctx.sock, ctx.msg, "Use .gcclone inside the group you want to copy.");
   try {
     const meta = await ctx.sock.groupMetadata(ctx.jid);
-    const members = meta.participants.filter((p) => !isBotParticipant(p, ctx.sock));
+    const seen = new Set();
+    const members = meta.participants
+      .filter((p) => !isBotParticipant(p, ctx.sock))
+      .map((p) => ({ jid: cloneParticipantJid(p), name: p.notify || p.name || "" }))
+      .filter((p) => p.jid.includes("@") && !seen.has(numberOfJid(p.jid)) && seen.add(numberOfJid(p.jid)));
     if (!members.length) return reply(ctx.sock, ctx.msg, "No other members were found to include in the clone.");
     const name = (ctx.text || `${meta.subject || "Group"} (copy)`).trim().slice(0, 100);
     const token = randomActionToken();
-    pendingClones.set(token, { jid: ctx.jid, name, requester: getSender(ctx.msg), count: members.length });
+    pendingClones.set(token, { jid: ctx.jid, name, requester: getSender(ctx.msg), members });
     setTimeout(() => pendingClones.delete(token), 2 * 60 * 1000).unref?.();
     return sendButtons(ctx.sock, ctx.jid, ctx.msg, {
-      text: `⚠️ *CONFIRM GROUP CLONE*\n\nCreate *${name}* with ${members.length} other member(s) from *${meta.subject || "this group"}*? WhatsApp may not accept every participant automatically.\n\nConfirm only if you have permission to add those members.`,
+      text: `⚠️ *CONFIRM GROUP CLONE*\n\nCreate *${name}* using the saved contact snapshot of ${members.length} member(s) from *${meta.subject || "this group"}*? Members whose privacy settings block direct addition will receive an invite link where possible.\n\nConfirm only if you have permission to invite those members.`,
       footer: "MOONIX MD • Group Clone",
       buttons: [{ text: "Confirm clone", id: `gcclone_confirm:${token}` }, { text: "Cancel", id: `gcclone_cancel:${token}` }],
     });
@@ -455,16 +460,73 @@ const kickButtons = [
     if (getSender(ctx.msg) !== pending.requester && !ctx.isOwner) return reply(ctx.sock, ctx.msg, "❌ Only the requester or bot owner can confirm.");
     pendingClones.delete(token);
     try {
-      const meta = await ctx.sock.groupMetadata(ctx.jid);
-      const members = meta.participants.filter((p) => !isBotParticipant(p, ctx.sock));
-      if (members.length !== pending.count) return reply(ctx.sock, ctx.msg, "The source group membership changed. Run .gcclone again to review the updated count.");
-      const created = await ctx.sock.groupCreate(pending.name, members.map((p) => p.id));
-      const groupJid = created?.id;
-      let link = "";
-      if (groupJid && typeof ctx.sock.groupInviteCode === "function") {
-        try { link = `\nInvite: https://chat.whatsapp.com/${await ctx.sock.groupInviteCode(groupJid)}`; } catch {}
+      const members = pending.members || [];
+      if (!members.length) return reply(ctx.sock, ctx.msg, "No saved contacts remain for this clone. Run .gcclone again.");
+
+      const requesterNumber = numberOfJid(OWNER || pending.requester);
+      const requesterJid = requesterNumber ? `${requesterNumber}@s.whatsapp.net` : pending.requester;
+      const memberJids = [...new Set(members.map((member) => member.jid).filter(Boolean))];
+      const seeds = [...new Set([requesterJid, ...memberJids])].filter((jid) => jid && !isBotParticipant({ id: jid }, ctx.sock));
+      let created = null, seedJid = null, createError = null;
+      for (const candidate of seeds) {
+        try {
+          created = await ctx.sock.groupCreate(pending.name, [candidate]);
+          if (created?.id || created?.jid) { seedJid = candidate; break; }
+        } catch (err) { createError = err; }
       }
-      return reply(ctx.sock, ctx.msg, `✅ Created *${created?.subject || pending.name}* with ${members.length} requested participant(s). WhatsApp may reject some additions.${link}`);
+      if (!created?.id && !created?.jid) {
+        try { created = await ctx.sock.groupCreate(pending.name, []); }
+        catch (err) { createError = err; }
+      }
+      if (!created?.id && !created?.jid) throw createError || new Error("WhatsApp did not create the new group.");
+      const groupJid = created?.id;
+      const cloneJid = groupJid || created?.jid;
+      const seededNumber = numberOfJid(seedJid);
+      const pendingMembers = members;
+      let addResults = [];
+      if (pendingMembers.length) {
+        try {
+          addResults = await ctx.sock.groupParticipantsUpdate(cloneJid, pendingMembers.map((member) => member.jid), "add");
+        } catch (batchError) {
+          for (const member of pendingMembers) {
+            try {
+              const result = await ctx.sock.groupParticipantsUpdate(cloneJid, [member.jid], "add");
+              addResults.push(...(Array.isArray(result) ? result : []));
+            } catch (err) { addResults.push({ jid: member.jid, status: String(err.output?.statusCode || err.status || "error") }); }
+          }
+        }
+      }
+      const statusByNumber = new Map((Array.isArray(addResults) ? addResults : []).map((result) => [numberOfJid(result.jid), String(result.status || "")]));
+      const addedNumbers = new Set([...statusByNumber].filter(([, status]) => status === "200" || status === "201").map(([number]) => number).filter(Boolean));
+      try {
+        const cloneMetadata = await ctx.sock.groupMetadata(cloneJid);
+        for (const participant of cloneMetadata.participants || []) {
+          const participantNumber = numberOfJid(cloneParticipantJid(participant));
+          if (participantNumber) addedNumbers.add(participantNumber);
+        }
+      } catch {
+        if (seededNumber) addedNumbers.add(seededNumber);
+      }
+      const needsInvite = pendingMembers.filter((member) => !addedNumbers.has(numberOfJid(member.jid)));
+
+      let inviteUrl = "";
+      if (typeof ctx.sock.groupInviteCode === "function") {
+        try { inviteUrl = `https://chat.whatsapp.com/${await ctx.sock.groupInviteCode(cloneJid)}`; } catch {}
+      }
+      let invitesSent = 0, inviteDmsFailed = 0;
+      if (inviteUrl) {
+        for (const member of needsInvite) {
+          try {
+            await ctx.sock.sendMessage(member.jid, { text: `You are invited to join *${created?.subject || pending.name}*:\n${inviteUrl}` });
+            invitesSent++;
+          } catch { inviteDmsFailed++; }
+        }
+        try {
+          await ctx.sock.sendMessage(requesterJid, { text: `Group invite for *${created?.subject || pending.name}*:\n${inviteUrl}` });
+        } catch {}
+      }
+      const memberAddedCount = members.filter((member) => addedNumbers.has(numberOfJid(member.jid))).length;
+      return reply(ctx.sock, ctx.msg, `✅ Created *${created?.subject || pending.name}* from the saved contact snapshot. Added ${memberAddedCount}/${members.length} source members.${needsInvite.length ? `\nInvite DMs sent: ${invitesSent}/${needsInvite.length}${inviteDmsFailed ? ` (could not DM ${inviteDmsFailed})` : ""}.` : ""}${!inviteUrl && needsInvite.length ? "\nWhatsApp did not provide an invite link for the members who could not be added." : ""}`);
     } catch (err) { return reply(ctx.sock, ctx.msg, `❌ Group clone failed: ${err.message}`); }
   }},
   { prefix: "gcclone_cancel:", run: async (ctx, id) => {
@@ -535,6 +597,7 @@ const kickButtons = [
 // MOONIX MD v2.2.0 additions — merged into this existing category.
 const v22Commands = require("../lib/v22-commands").commands;
 for (const name of ['tagadmins', 'tagbots', 'groupstats', 'topmembers', 'membercount', 'groupavatar', 'setrules', 'rules', 'chatmute', 'antiflood', 'clearwarn']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+if (handlers.groupavatar) handlers.getgcpp = handlers.groupavatar;
 
 module.exports = Object.assign({
   category: "group",
