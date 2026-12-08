@@ -125,68 +125,60 @@ function nextStickerId(db) {
   return id;
 }
 
-handlers["savesticker"] = async ({ sock, msg, jid }) => {
+handlers["savesticker"] = handlers["setsticker"] = handlers["salvarfig"] = async ({ sock, msg, jid }) => {
+  if (!isOwnerMsg(msg)) return reply(sock, msg, "❌ Owner only.");
   const picked = pickMedia(msg, ["sticker"]);
   if (!picked) {
-    return sock.sendMessage(jid, { text: `*🏷️ HOW TO SAVE STICKER*\n\n1. Reply to any sticker\n2. Send *${PREFIX}savesticker*\n\nMoonix will give you an ID like *MX14DAQ*\n\nThen use it with:\nReply to message + *${PREFIX}stickreact MX14DAQ 5*` }, { quoted: msg });
+    return sock.sendMessage(jid, { text: `*🏷️ HOW TO SAVE STICKER*\n\nReply to a sticker with *${PREFIX}setsticker* (or *${PREFIX}salvarfig*).\n\nTo annotate a message, reply to it and use *${PREFIX}stickreact 5*.` }, { quoted: msg });
   }
   try {
     const buffer = await fetchPicked(sock, msg, picked);
     const db = loadStickers();
+    const duplicate = Object.values(db).find((item) => item?.file && fs.existsSync(path.join(STICKER_DIR, item.file)) && fs.readFileSync(path.join(STICKER_DIR, item.file)).equals(buffer));
+    if (duplicate) return sock.sendMessage(jid, { text: `📦 That sticker is already saved as *${duplicate.id}*.` }, { quoted: msg });
     const id = nextStickerId(db);
-    fs.writeFileSync(path.join(STICKER_DIR, `${id}.webp`), buffer);
-    db[id] = { id, file: `${id}.webp`, savedBy: msg.key.participant || jid, savedAt: Date.now(), uses: 0 };
+    const file = `${id}.webp`;
+    const animated = picked.node.isAnimated === true || (picked.node.firstFrameLength != null && picked.node.firstFrameLength > 0);
+    fs.writeFileSync(path.join(STICKER_DIR, file), buffer);
+    db[id] = { id, file, savedBy: msg.key.participant || jid, savedAt: Date.now(), uses: 0, isAnimated: animated, isLottie: Boolean(picked.node.isLottie), mimetype: picked.node.mimetype || "image/webp", size: buffer.length };
+    const savedIds = Object.keys(db).sort((a, b) => (db[a].savedAt || 0) - (db[b].savedAt || 0));
+    while (savedIds.length > 50) {
+      const oldestId = savedIds.shift();
+      try { fs.unlinkSync(path.join(STICKER_DIR, db[oldestId].file)); } catch {}
+      delete db[oldestId];
+    }
     saveStickers(db);
     await sock.sendMessage(jid, { sticker: buffer }, { quoted: msg });
-    await sock.sendMessage(jid, { text: `*✅ STICKER SAVED!*\n\n*ID:* ${id}\n\nUse it:\nReply to message + *${PREFIX}stickreact ${id} 5*\n\nMax: 10 at once\nList: *${PREFIX}stickerlist*` }, { quoted: msg });
+    await sock.sendMessage(jid, { text: `*✅ STICKER SAVED!*\n\n*ID:* ${id}\n🎬 Animated: ${animated ? "Yes" : "No"}\n📏 Size: ${(buffer.length / 1024).toFixed(1)} KB\n\nSaved stickers are used in rotation. Reply to a message + *${PREFIX}stickreact 5* to annotate it.\n\nList: *${PREFIX}liststickers*` }, { quoted: msg });
   } catch (e) {
     await sock.sendMessage(jid, { text: `❌ Save failed: ${String(e.message).slice(0, 100)}` }, { quoted: msg });
   }
 };
 
-handlers["stickreact"] = async ({ sock, msg, jid, parts, rawText }) => {
+handlers["stickreact"] = handlers["reactmsg"] = async ({ sock, msg, jid, parts, rawText }) => {
   if (!isOwnerMsg(msg)) return reply(sock, msg, "❌ Owner only.");
   const ctx = getContextInfo(msg);
   const quotedId = ctx?.stanzaId;
   const quotedParticipant = ctx?.participant;
-  const id = (parts[0] || "").toUpperCase();
-  const db = loadStickers();
   const channelMatch = String(rawText || "").match(/https:\/\/whatsapp\.com\/channel\/([^/\s]+)\/(\d+)/i);
-  const savedById = db[id];
-  if (savedById && !channelMatch) {
-    let count = parseInt(parts[1], 10) || 1;
-    if (!quotedId) return sock.sendMessage(jid, { text: `❌ Reply to a message first!\n\nExample:\nReply + ${PREFIX}stickreact ${id} 5` }, { quoted: msg });
-    count = Math.max(1, Math.min(10, count));
-    const filePath = path.join(STICKER_DIR, savedById.file);
-    if (!fs.existsSync(filePath)) return sock.sendMessage(jid, { text: `❌ Sticker file deleted for ${id}` }, { quoted: msg });
-    const buffer = fs.readFileSync(filePath);
-    await sock.sendMessage(jid, { text: `⏳ Sending *${id}* x${count}...` }, { quoted: msg });
-    for (let i = 0; i < count; i++) {
-      try {
-        await sock.sendMessage(jid, { sticker: buffer }, {
-          quoted: { key: { remoteJid: jid, id: quotedId, participant: quotedParticipant, fromMe: false }, message: { conversation: "" } },
-        });
-        await wait(800 + Math.random() * 700);
-      } catch (e) { console.log(`Stickreact fail ${i}:`, String(e.message).slice(0, 50)); }
-    }
-    savedById.uses += count;
-    saveStickers(db);
-    return sock.sendMessage(jid, { text: `✅ Done! Sent *${id}* x${count} 👻` }, { quoted: msg });
-  }
-
-  const quantityText = channelMatch ? String(rawText).slice(String(rawText).indexOf(channelMatch[0]) + channelMatch[0].length).trim() : parts[0];
+  const quantityText = channelMatch
+    ? String(rawText).slice(String(rawText).indexOf(channelMatch[0]) + channelMatch[0].length).trim().split(/\s+/)[0]
+    : parts[0];
   let quantity = parseInt(quantityText, 10) || 1;
   if (quantity < 1 || quantity > 30) return reply(sock, msg, "⚠️ Use a quantity from 1 to 30.");
   if (!channelMatch && !quotedId) return sock.sendMessage(jid, { text: `Reply to a message, then use *${PREFIX}stickreact 5*; or provide a channel post link:\n*${PREFIX}stickreact https://whatsapp.com/channel/<id>/<post-id> 5*` }, { quoted: msg });
+  const db = loadStickers();
   const stickers = Object.values(db).filter((item) => item?.file && fs.existsSync(path.join(STICKER_DIR, item.file)));
   if (!stickers.length) return reply(sock, msg, `❌ No saved stickers. Reply to a sticker with ${PREFIX}savesticker first.`);
 
   const targetJid = channelMatch ? `${channelMatch[1]}@newsletter` : jid;
+  const ownerJid = String(sock.user?.id || "").split(":")[0].split("@")[0];
+  const quotedJid = String(quotedParticipant || "").split(":")[0].split("@")[0];
   const parentMessageKey = channelMatch
     ? { remoteJid: targetJid, fromMe: false, id: channelMatch[2] }
     : {
         remoteJid: jid,
-        fromMe: Boolean(quotedParticipant && String(quotedParticipant).split(":")[0].split("@")[0] === String(sock.user?.id || "").split(":")[0].split("@")[0]),
+        fromMe: Boolean(jid.endsWith("@g.us") && ownerJid && quotedJid === ownerJid),
         id: quotedId,
         ...(quotedParticipant ? { participant: quotedParticipant } : {}),
       };
@@ -200,9 +192,18 @@ handlers["stickreact"] = async ({ sock, msg, jid, parts, rawText }) => {
     for (let i = 0; i < quantity; i++) {
       const sticker = stickers[i % stickers.length];
       try {
-        const content = await generateWAMessageContent({ sticker: fs.readFileSync(path.join(STICKER_DIR, sticker.file)) }, { upload: sock.waUploadToServer });
-        content.messageContextInfo = { messageAssociation: { associationType: 11, parentMessageKey } };
-        const generated = await generateWAMessageFromContent(targetJid, content, { userJid: sock.user.id });
+        const stickerContent = await generateWAMessageContent(
+          { sticker: fs.readFileSync(path.join(STICKER_DIR, sticker.file)) },
+          { upload: sock.waUploadToServer }
+        );
+        stickerContent.messageContextInfo = {
+          messageAssociation: { associationType: 11, parentMessageKey },
+        };
+        const generated = await generateWAMessageFromContent(
+          targetJid,
+          stickerContent,
+          { userJid: sock.user.id }
+        );
         await sock.relayMessage(targetJid, generated.message, { messageId: generated.key.id });
         sticker.uses = (sticker.uses || 0) + 1;
         successful++;
@@ -220,25 +221,44 @@ handlers["stickreact"] = async ({ sock, msg, jid, parts, rawText }) => {
   return reply(sock, msg, `✅ Sticker annotation sequence completed.\n\n📨 Successful: ${successful}\n❌ Failed: ${failed}`);
 };
 
-handlers["stickerlist"] = async ({ sock, msg, jid }) => {
+handlers["stickerlist"] = handlers["liststickers"] = handlers["listarfig"] = async ({ sock, msg, jid }) => {
+  if (!isOwnerMsg(msg)) return reply(sock, msg, "❌ Owner only.");
   const db = loadStickers();
-  const ids = Object.keys(db);
-  if (!ids.length) return sock.sendMessage(jid, { text: `No stickers saved yet 🏷️\n\nReply to sticker + ${PREFIX}savesticker` }, { quoted: msg });
-  let txt = `*🏷️ SAVED STICKERS - ${ids.length}*\n\n`;
-  for (const id of ids) txt += `*${id}* - Used ${db[id].uses}x - ${new Date(db[id].savedAt).toLocaleDateString()}\n`;
-  txt += `\nUse: Reply + ${PREFIX}stickreact MX14DAQ 5\nDelete: ${PREFIX}delsticker MX14DAQ`;
+  const ids = Object.keys(db).filter((id) => db[id]?.file && fs.existsSync(path.join(STICKER_DIR, db[id].file)));
+  if (!ids.length) return sock.sendMessage(jid, { text: `📭 No stickers saved. Reply to a sticker with ${PREFIX}setsticker.` }, { quoted: msg });
+  let txt = `📦 *STICKER COLLECTION* (${ids.length})\n\n`;
+  ids.forEach((id, index) => {
+    const sticker = db[id];
+    const size = sticker.size || fs.statSync(path.join(STICKER_DIR, sticker.file)).size;
+    txt += `${index + 1}. *ID:* \`${id}\`\n   Animated: ${sticker.isAnimated ? "Yes" : "No"}\n   Size: ${(size / 1024).toFixed(1)} KB\n   Saved: ${new Date(sticker.savedAt || 0).toLocaleString("en-US")}\n\n`;
+  });
+  txt += `Use: Reply to a message + ${PREFIX}stickreact 5\nDelete: reply to a sticker + ${PREFIX}delsticker, or use ${PREFIX}delsticker <ID>`;
   return sock.sendMessage(jid, { text: txt }, { quoted: msg });
 };
 
 handlers["delsticker"] = async ({ sock, msg, jid, parts }) => {
-  const id = (parts[0] || "").toUpperCase();
-  if (!id) return sock.sendMessage(jid, { text: `Send: ${PREFIX}delsticker MX14DAQ` }, { quoted: msg });
+  if (!isOwnerMsg(msg)) return reply(sock, msg, "❌ Owner only.");
   const db = loadStickers();
-  if (!db[id]) return sock.sendMessage(jid, { text: `❌ ${id} not found` }, { quoted: msg });
+  const ids = Object.keys(db);
+  if (!ids.length) return sock.sendMessage(jid, { text: "📭 No stickers saved to delete." }, { quoted: msg });
+  let id = (parts[0] || "").toUpperCase();
+  const picked = !id ? pickMedia(msg, ["sticker"]) : null;
+  if (picked) {
+    try {
+      const buffer = await fetchPicked(sock, msg, picked);
+      id = ids.find((savedId) => db[savedId]?.file && fs.existsSync(path.join(STICKER_DIR, db[savedId].file)) && fs.readFileSync(path.join(STICKER_DIR, db[savedId].file)).equals(buffer));
+      if (!id) return sock.sendMessage(jid, { text: "❌ That sticker is not in your saved list." }, { quoted: msg });
+    } catch {
+      return sock.sendMessage(jid, { text: "❌ Failed to process the replied sticker." }, { quoted: msg });
+    }
+  } else if (!id) {
+    id = ids.sort((a, b) => (db[a].savedAt || 0) - (db[b].savedAt || 0)).at(-1);
+  }
+  if (!db[id]) return sock.sendMessage(jid, { text: `❌ ${id} is not in the saved list.` }, { quoted: msg });
   try { fs.unlinkSync(path.join(STICKER_DIR, db[id].file)); } catch {}
   delete db[id];
   saveStickers(db);
-  return sock.sendMessage(jid, { text: `✅ Deleted ${id}` }, { quoted: msg });
+  return sock.sendMessage(jid, { text: `✅ Deleted sticker *${id}*. ${Object.keys(db).length} remaining.` }, { quoted: msg });
 };
 
 // .tostickervid — sound sticker (sticker + its own audio)
