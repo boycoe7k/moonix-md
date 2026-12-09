@@ -94,6 +94,7 @@ if (!DASHBOARD_TOKEN) {
 // SESSION STATE
 // ============================================================
 
+let portalRouter = null;
 const sessions = new Map();
 
 function sessionDir(slot) {
@@ -103,7 +104,22 @@ function sessionDir(slot) {
 function createSessionState(slot) {
     const dataDir = path.join(DATA_ROOT, `session-${slot}`);
     const db = createDb(dataDir);
-    return {
+    let localPortalSettings = {};
+    try { localPortalSettings = JSON.parse(fs.readFileSync(path.join(dataDir, "portal-settings.json"), "utf8")); } catch {}
+    const portalSettings = portalRouter?.settingsForSlot?.(slot) || localPortalSettings;
+    const savePortalSettings = patch => {
+        const synced = portalRouter?.updateSettingsForSlot?.(slot, patch);
+        const next = synced || { ...(state.portalSettings || {}), ...patch };
+        state.portalSettings = next;
+        if (!synced) {
+            fs.mkdirSync(dataDir, { recursive: true });
+            fs.writeFileSync(path.join(dataDir, "portal-settings.json"), JSON.stringify(next), { mode: 0o600 });
+        }
+        return next;
+    };
+    const state = {
+        portalSettings,
+        savePortalSettings,
         slot,
         sock: null,
         reconnectTimer: null,
@@ -121,6 +137,7 @@ function createSessionState(slot) {
         pairingInProgress: false,
         stopping: false
     };
+    return state;
 }
 
 function ensureSessionState(slot) {
@@ -205,6 +222,125 @@ function removeSessionFiles(slot) {
     }
 }
 
+function archiveRoot() {
+    return path.join(DATA_ROOT, "portal", "archives");
+}
+
+function movePath(source, destination) {
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    try { fs.renameSync(source, destination); }
+    catch (error) {
+        if (error.code !== "EXDEV") throw error;
+        fs.cpSync(source, destination, { recursive: true, errorOnExist: true, force: false });
+        fs.rmSync(source, { recursive: true, force: true });
+    }
+}
+
+function listSessionSummaries() {
+    const slots = [...new Set([...storedSessionSlots(), ...sessions.keys()])].sort((a, b) => a - b);
+    return slots.map(slot => {
+        const state = sessions.get(slot);
+        return {
+            slot,
+            connection: state?.connection || (hasCredentials(slot) ? "offline" : "idle"),
+            paired: hasCredentials(slot),
+            name: state?.name || null,
+            botId: state?.botId || null,
+            lastUpdate: state?.lastUpdate || null
+        };
+    });
+}
+
+function listSessionArchives() {
+    const root = archiveRoot();
+    try {
+        return fs.readdirSync(root, { withFileTypes: true }).filter(item => item.isDirectory()).map(item => {
+            try { return JSON.parse(fs.readFileSync(path.join(root, item.name, "archive.json"), "utf8")); } catch { return null; }
+        }).filter(Boolean).sort((a, b) => b.createdAt - a.createdAt);
+    } catch { return []; }
+}
+
+async function stopState(state, status = "idle") {
+    state.stopping = true;
+    if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = null;
+    const oldSocket = state.sock;
+    state.sock = null;
+    if (oldSocket) { try { oldSocket.end(new Error("Session operation from admin panel")); } catch {} }
+    state.pairingInProgress = false;
+    state.pairingCode = null;
+    state.qrDataUrl = null;
+    state.stopping = false;
+    setSessionStatus(state, { connection: status, pairingCode: null, qrDataUrl: null });
+}
+
+async function restartAdminSession(slot) {
+    if (!hasCredentials(slot)) throw new Error("This session has no saved WhatsApp credentials to restart.");
+    const state = ensureSessionState(slot);
+    if (state.pairingInProgress) throw new Error("Wait for pairing to finish before restarting this session.");
+    await stopState(state, "reconnecting");
+    try { await createSocket(state); }
+    catch (error) { scheduleReconnect(state); throw error; }
+    return { slot, connection: "reconnecting" };
+}
+
+async function resetAdminSession(slot) {
+    const state = ensureSessionState(slot);
+    state.db.reset();
+    state.antiDelete.clear();
+    state.voCache.clear();
+    return { slot, reset: true, connection: state.connection };
+}
+
+async function deleteAdminSession(slot) {
+    if (!Number.isSafeInteger(slot) || slot < 1) throw new Error("Invalid session slot.");
+    const state = sessions.get(slot);
+    if (!state && !fs.existsSync(sessionDir(slot)) && !fs.existsSync(path.join(DATA_ROOT, `session-${slot}`))) throw new Error("Session does not exist.");
+    if (state) {
+        await stopState(state);
+        state.db.flush();
+        state.antiDelete.clear();
+        state.voCache.clear();
+    }
+    const id = `session-${slot}-${Date.now()}`;
+    const root = path.join(archiveRoot(), id);
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    const authDir = sessionDir(slot), dataDir = path.join(DATA_ROOT, `session-${slot}`);
+    if (fs.existsSync(authDir)) movePath(authDir, path.join(root, "auth"));
+    if (fs.existsSync(dataDir)) movePath(dataDir, path.join(root, "data"));
+    const phone = portalRouter?.unlinkSlot?.(slot) || null;
+    const metadata = { id, slot, accountPhone: phone, createdAt: Date.now(), hasAuth: fs.existsSync(path.join(root, "auth")), hasData: fs.existsSync(path.join(root, "data")) };
+    fs.writeFileSync(path.join(root, "archive.json"), JSON.stringify(metadata), { mode: 0o600 });
+    sessions.delete(slot);
+    return { slot, archive: metadata };
+}
+
+async function restoreAdminArchive(id) {
+    if (!/^session-\d+-\d+$/.test(id)) throw new Error("Invalid archive identifier.");
+    const root = path.join(archiveRoot(), id);
+    const metadata = JSON.parse(fs.readFileSync(path.join(root, "archive.json"), "utf8"));
+    const slot = Number(metadata.slot);
+    if (!Number.isSafeInteger(slot) || slot < 1) throw new Error("Archive has an invalid session slot.");
+    if (hasCredentials(slot) || isSessionBusy(sessions.get(slot)) || fs.existsSync(sessionDir(slot)) || fs.existsSync(path.join(DATA_ROOT, `session-${slot}`))) throw new Error(`Session slot ${slot} is already occupied.`);
+    const authFrom = path.join(root, "auth"), dataFrom = path.join(root, "data");
+    if (fs.existsSync(authFrom)) movePath(authFrom, sessionDir(slot));
+    if (fs.existsSync(dataFrom)) movePath(dataFrom, path.join(DATA_ROOT, `session-${slot}`));
+    if (metadata.accountPhone) portalRouter?.linkSlot?.(slot, metadata.accountPhone);
+    const state = ensureSessionState(slot);
+    state.portalSettings = portalRouter?.settingsForSlot?.(slot) || state.portalSettings;
+    if (hasCredentials(slot)) {
+        try { await createSocket(state); }
+        catch (error) { scheduleReconnect(state); throw error; }
+    } else setSessionStatus(state, { connection: "idle" });
+    return { slot, connection: state.connection };
+}
+
+async function restoreAdminSession(slot) {
+    const archive = listSessionArchives().find(item => Number(item.slot) === Number(slot));
+    if (!archive) throw new Error("No archived copy exists for this session slot.");
+    return restoreAdminArchive(archive.id);
+}
+
 // ============================================================
 // SECURITY / RATE LIMITING
 // ============================================================
@@ -277,6 +413,7 @@ const MAX_LINK_WARNINGS = 3;
 // ============================================================
 
 const PAIRING_HTML = fs.readFileSync(path.join(__dirname, "public", "pairing.html"), "utf8");
+const PORTAL_BUILD = path.join(__dirname, "public", "portal");
 
 // ============================================================
 // EXPRESS SERVER
@@ -288,17 +425,19 @@ app.set("trust proxy", 1);
 app.use(express.json({ limit: "1mb" }));
 
 app.use("/games", express.static(path.join(__dirname, "public", "games")));
+app.use(express.static(PORTAL_BUILD, { index: false }));
 app.get("/moonix.jpg", (req, res) => res.sendFile(path.join(__dirname, "public", "moonix.jpg")));
-app.get("/", (req, res) => res.type("html").send(PAIRING_HTML));
+app.get("/", (req, res) => {
+    const portalIndex = path.join(PORTAL_BUILD, "index.html");
+    if (fs.existsSync(portalIndex)) return res.sendFile(portalIndex);
+    return res.type("html").send(PAIRING_HTML);
+});
 
 app.get("/health", (req, res) => {
     res.json({
         success: true,
         name: BOT_NAME,
-        sessions: [...sessions.values()].map(s => ({
-            slot: s.slot,
-            connection: s.connection
-        })),
+        sessionsOnline: [...sessions.values()].filter(s => s.connection === "open").length,
         uptime: process.uptime()
     });
 });
@@ -309,8 +448,7 @@ app.get("/api/sessions", (req, res) => {
         success: true,
         maxSessions: MAX_SESSIONS,
         unlimited: MAX_SESSIONS == null,
-        nextSlot: findAvailableSlot(MAX_SESSIONS),
-        sessions: [...sessions.values()].map(publicSession)
+        activeSessions: [...sessions.values()].filter(s => s.connection === "open").length
     });
 });
 
@@ -386,20 +524,27 @@ async function createPairingCode(requestedSlot, phoneInput) {
 
 pairing.setPairCodeProvider((phone) => createPairingCode(null, phone));
 
-app.post("/api/pair", async (req, res) => {
-    const ip = req.ip || req.socket?.remoteAddress || "unknown";
-    if (!checkPairRateLimit(ip)) {
-        return res.status(429).json({ success: false, error: "Too many pairing attempts. Please wait one minute." });
-    }
-    try {
-        const requestedSlot = req.body?.slot == null || req.body?.slot === "" ? null : req.body.slot;
-        const result = await createPairingCode(requestedSlot, req.body?.phone);
-        return res.json({ success: true, ...result });
-    } catch (error) {
-        console.error(chalk.red("Pairing error:"), error);
-        return res.status(409).json({ success: false, error: error?.message || "Failed to generate pairing code." });
+const { createPortalRouter } = require("./server");
+const commandRegistry = new Map();
+portalRouter = createPortalRouter(express, {
+    dataRoot: DATA_ROOT,
+    sessions,
+    createPairingCode,
+    registry: commandRegistry,
+    defaultPrefix: PREFIX,
+    checkPairRateLimit,
+    hasCredentials,
+    adminOps: {
+        listSessions: listSessionSummaries,
+        listArchives: listSessionArchives,
+        restartSession: restartAdminSession,
+        resetSession: resetAdminSession,
+        deleteSession: deleteAdminSession,
+        restoreArchive: restoreAdminArchive,
+        restoreSession: restoreAdminSession
     }
 });
+app.use("/api/portal", portalRouter);
 
 app.get("/api/admin/sessions", requireDashboardToken, (req, res) => {
     res.json({
@@ -899,7 +1044,9 @@ process.on("unhandledRejection", reason => console.error(chalk.red("❌ Unhandle
 
 (async () => {
     await baileysBridge.loadBaileys();
-    ({ handleCommand } = require("./commands"));
+    const loadedCommands = require("./commands");
+    handleCommand = loadedCommands.handleCommand;
+    for (const [name, entry] of loadedCommands.registry) commandRegistry.set(name, entry);
     ensureSessionDirRoot();
     for (const slot of storedSessionSlots()) if (hasCredentials(slot)) ensureSessionState(slot);
     app.listen(PORT, () => {

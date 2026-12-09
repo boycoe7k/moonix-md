@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const { allowCommand } = require("../src/antiban");
-const { PREFIX, getMessageText, isInteractiveReply, react, reply, isOwnerMsg } = require("../lib/helpers");
+const { PREFIX, runWithPrefix, getMessageText, isInteractiveReply, react, reply, isOwnerMsg } = require("../lib/helpers");
 
 const registry = new Map(); // command name -> { run, category }
 const buttonHandlers = [];
@@ -40,7 +40,8 @@ async function handleCommand(sock, msg, { startTime, session }) {
     const db = session.db;
     const settings = db.chat(jid); // THIS chat's settings only
 
-    const ctx = { sock, msg, jid, rawText, isGroup, parts: [], cmd: "", text: "", db, session, settings, startTime, isOwner: isOwnerMsg(msg) };
+    const prefix = session?.portalSettings?.prefix || String(PREFIX);
+    const ctx = { sock, msg, jid, rawText, isGroup, parts: [], cmd: "", text: "", db, session, settings, startTime, isOwner: isOwnerMsg(msg), timeZone: session?.portalSettings?.timezone || "UTC", language: session?.portalSettings?.language || "en" };
 
     if (settings.autoreact && !msg.key.fromMe && jid !== "status@broadcast") {
       await react(sock, msg, nextAutoReact());
@@ -49,9 +50,9 @@ async function handleCommand(sock, msg, { startTime, session }) {
     // Process prefixed commands in DMs sent by the bot account too. WhatsApp marks
     // self-chats as `fromMe`, while group commands from other members are not marked
     // that way; skipping `fromMe` here made the bot appear group-only in self-DMs.
-    if (rawText.startsWith(PREFIX) && !isInteractiveReply(msg) && !allowCommand(msg.key.participant || jid, session?.slot ?? sock.user?.id ?? "session")) return;
+    if (rawText.startsWith(prefix) && !isInteractiveReply(msg) && !allowCommand(msg.key.participant || jid, session?.slot ?? sock.user?.id ?? "session")) return;
 
-    if (!rawText.startsWith(PREFIX)) {
+    if (!rawText.startsWith(prefix)) {
       // Button / list taps arrive as plain text ids (ps_..., boost_..., status_..., emoji_..., timer_...).
       for (const b of buttonHandlers) {
         if (rawText.startsWith(b.prefix)) {
@@ -63,21 +64,24 @@ async function handleCommand(sock, msg, { startTime, session }) {
       if (rawText.includes("https://www.youtube.com/watch?v=")) {
         const url = rawText.match(/https?:\/\/\S+/i)?.[0];
         const { downloadMedia } = modules.download;
-        if (rawText.includes(`${PREFIX}song`)) return downloadMedia(sock, msg, url, "audio");
-        if (rawText.includes(`${PREFIX}video`)) return downloadMedia(sock, msg, url, "video");
+        if (rawText.includes(`${prefix}song`)) return downloadMedia(sock, msg, url, "audio");
+        if (rawText.includes(`${prefix}video`)) return downloadMedia(sock, msg, url, "video");
       }
       return;
     }
 
-    const parts = rawText.slice(PREFIX.length).trim().split(/\s+/);
+    const parts = rawText.slice(prefix.length).trim().split(/\s+/);
     const cmd = parts.shift().toLowerCase();
     const text = parts.join(" ");
     Object.assign(ctx, { parts, cmd, text });
 
     const entry = registry.get(cmd);
     if (!entry) return;
+    if (session?.portalSettings?.disabledCommands?.includes(cmd)) {
+      return reply(sock, msg, `⛔ The *${cmd}* command is disabled for this session.`);
+    }
     try { db.touchUser(msg.key.participant || jid, { name: msg.pushName, command: true }); } catch (_) {}
-    await entry.run(ctx);
+    await runWithPrefix(prefix, () => entry.run(ctx));
   } catch (err) {
     console.error("Handler error:", err.message);
   }
