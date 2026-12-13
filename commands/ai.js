@@ -75,6 +75,12 @@ const handlers = {};
 handlers["ai"] = handlers["gpt"] = handlers["ask"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {
+    if ((cmd === "ai" || cmd === "gpt" || cmd === "ask") && ["on", "off"].includes(String(text || "").trim().toLowerCase())) {
+      if (!isOwner) return reply(sock, msg, "❌ *Owner only.*");
+      const value = String(text).trim().toLowerCase() === "on";
+      db.setGlobal("ai", value);
+      return reply(sock, msg, `✅ *AI automation* is now ${value ? "ON" : "OFF"}. The provider can be connected later without changing this toggle.`);
+    }
     if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${cmd} <query>`);
     await handleAI(sock, msg, text, "ai");
     return;

@@ -8,10 +8,11 @@ const { CHAT_DEFAULTS, GLOBAL_DEFAULTS } = require("../lib/db");
 
 // Per-chat settings live in the settings DB keyed by chat JID, so turning something on in
 // Group A never affects Group B or any DM. Bot-wide ones (status feed, calls) are separate.
-const ALIASES = { autoviewonce: "autovv" };
+const ALIASES = { autoviewonce: "autovv", "moonix-ai": "moonixai" };
 const CHAT_KEYS = Object.keys(CHAT_DEFAULTS);
 const GLOBAL_KEYS = Object.keys(GLOBAL_DEFAULTS);
 const OWNER_ONLY_CHAT = new Set(["autovv", "antidelete"]); // these forward other people's content to the owner
+const DM_ONLY_CHAT = new Set(["autoread", "bluetik"]);
 
 const stateLabel = (key, value) => {
   if (key === "antidelete") return value === "dm" ? "ON (→ owner DM)" : value ? "ON (resend in chat)" : "OFF";
@@ -28,6 +29,10 @@ const toggle = async ({ sock, msg, jid, cmd, text, db }) => {
     ? `❓ *Usage:* ${PREFIX}antidelete on|dm|off\n\n• *on* → deleted messages are re-sent in this chat\n• *dm* → deleted messages are sent to the owner's DM\n\n📌 Now: *${stateLabel(key, current)}* (${scope})`
     : `❓ *Usage:* ${PREFIX}${cmd} on/off\n\n📌 Now: *${stateLabel(key, current)}* (${scope})`;
 
+  if (DM_ONLY_CHAT.has(key) && jid.endsWith("@g.us")) {
+    return reply(sock, msg, `❌ *${key}* is available in private chats only.`);
+  }
+
   let value;
   if (key === "antidelete") {
     if (["on", "chat"].includes(arg)) value = "chat";
@@ -39,7 +44,7 @@ const toggle = async ({ sock, msg, jid, cmd, text, db }) => {
 
   if (isGlobal || OWNER_ONLY_CHAT.has(key)) {
     if (!isOwnerMsg(msg)) return reply(sock, msg, "❌ *Owner only!*");
-  } else if (!(await senderIsAdminOrOwner(sock, msg, jid))) {
+  } else if (!DM_ONLY_CHAT.has(key) && !(await senderIsAdminOrOwner(sock, msg, jid))) {
     return reply(sock, msg, "❌ *Admins only!*");
   }
 

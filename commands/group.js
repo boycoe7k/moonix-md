@@ -34,7 +34,9 @@ handlers["add"] = async function (ctx) {
     const check = await requireGroupAdmin(sock, msg, jid);
     if (!check.ok) return reply(sock, msg, check.error);
     const num = text.replace(/[^0-9]/g, "");
-    if (!num) return reply(sock, msg, `❓ *Usage:* ${PREFIX}add <phone number with country code>`);
+    if (!num) {
+      return require("./requested").commands.addbyname(ctx);
+    }
     await sock.groupParticipantsUpdate(jid, [`${num}@s.whatsapp.net`], "add");
     reply(sock, msg, `✅ *Added* ${num}.`);
     return;

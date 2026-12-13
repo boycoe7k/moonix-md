@@ -43,8 +43,13 @@ async function handleCommand(sock, msg, { startTime, session }) {
     const prefix = session?.portalSettings?.prefix || String(PREFIX);
     const ctx = { sock, msg, jid, rawText, isGroup, parts: [], cmd: "", text: "", db, session, settings, startTime, isOwner: isOwnerMsg(msg), timeZone: session?.portalSettings?.timezone || "UTC", language: session?.portalSettings?.language || "en" };
 
+    if (!msg.key.fromMe && !ctx.isOwner && session?.portalSettings?.mode === "self") return;
+
     if (settings.autoreact && !msg.key.fromMe && jid !== "status@broadcast") {
       await react(sock, msg, nextAutoReact());
+    }
+    if (!isGroup && !msg.key.fromMe && (settings.autoread || settings.bluetik)) {
+      try { await sock.readMessages([msg.key]); } catch (_) {}
     }
 
     // Process prefixed commands in DMs sent by the bot account too. WhatsApp marks

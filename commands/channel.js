@@ -46,7 +46,7 @@ async function resolveChannel(sock, input) {
 }
 
 // .chtransfere <channel link|invite code|JID> <phone number|@mention>
-handlers["chtransfere"] = handlers["chtransfer"] = async (ctx) => {
+handlers["chtransfere"] = async (ctx) => {
   const { sock, msg, parts } = ctx;
   if (!ctx.isOwner && !isOwnerMsg(msg)) return reply(sock, msg, "❌ *Owner only.* Channel ownership transfer is irreversible.");
   const targetChannel = parts[0];

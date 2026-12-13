@@ -8,7 +8,7 @@ handlers["getpp"] = handlers["fullpp"] = async function (ctx) {
   {
     const target = resolveTargetJid(msg, text);
     try {
-      const url = await sock.profilePictureUrl(target, "image");
+      const url = await sock.profilePictureUrl(target, cmd === "fullpp" ? "image" : "preview");
       const buf = await urlToBuffer(url);
       const cap = wrapCaption(`🖼️ *Profile picture of* @${target.split("@")[0]}`);
       if (cmd === "fullpp") {
@@ -47,8 +47,9 @@ async function downloadMedia(sock, msg, url, type = "video", quality = "720p") {
     const more = type === "video"
       ? [
           { text: "🎵 Get Audio", id: `${PREFIX}song ${url}` },
-          ...(quality !== "360p" ? [{ text: "📉 Smaller (360p)", id: `${PREFIX}video ${url} 360p` }] : []),
-          ...(quality !== "1080p" ? [{ text: "📈 HD (1080p)", id: `${PREFIX}video ${url} 1080p` }] : []),
+          ...(quality !== "480p" ? [{ text: "📺 HD 480p", id: `${PREFIX}video ${url} 480p` }] : []),
+          ...(quality !== "720p" ? [{ text: "📺 HD 720p", id: `${PREFIX}video ${url} 720p` }] : []),
+          ...(quality !== "1080p" ? [{ text: "📺 HD 1080p", id: `${PREFIX}video ${url} 1080p` }] : []),
         ]
       : [{ text: "🎥 Get Video", id: `${PREFIX}video ${url}` }];
     await sendButtons(sock, jid, msg, { text: "✅ *Done.* Want another format?", footer: BOT_NAME, buttons: more });
@@ -77,7 +78,7 @@ async function youtubeSearch(sock, msg, query) {
       footer: BOT_NAME,
       buttons: [
         { text: "🎵 Audio", id: `${PREFIX}song ${first.url}` },
-        { text: "🎥 Video", id: `${PREFIX}video ${first.url}` },
+        { text: "🎥 Video (360p)", id: `${PREFIX}video ${first.url} 360p` },
       ],
     });
   } catch (err) {
@@ -100,7 +101,7 @@ handlers["play"] = handlers["song"] = handlers["mp3"] = async ({ sock, msg, part
 
 handlers["video"] = handlers["mp4"] = async ({ sock, msg, parts, text, cmd }) => {
   if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${cmd} <query|url>`);
-  if (text.startsWith("http")) await downloadMedia(sock, msg, parts[0], "video", pickQuality(parts[1]));
+  if (text.startsWith("http")) await downloadMedia(sock, msg, parts[0], "video", pickQuality(parts[1] || "360p"));
   else await youtubeSearch(sock, msg, text);
 };
 
