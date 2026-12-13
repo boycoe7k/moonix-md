@@ -6,6 +6,7 @@ const {
 } = require("../lib/helpers");
 const pairing = require("../lib/pairing");
 const { trimAudio, trimVideo } = require("../lib/ffmpeg");
+const { generateMessageIDV2 } = require("../lib/baileys-bridge");
 
 const handlers = {};
 const pending = new Map();
@@ -152,6 +153,50 @@ handlers.pairme = async (ctx) => {
 for (const name of ["mv", "series", "cartoon", "drama"]) handlers[name] = async (ctx) => reply(ctx.sock, ctx.msg, ctx.text ? `🔎 ${ctx.cmd} search is ready for an API provider. Query: *${ctx.text}*\n_No provider is configured yet; no external request was made._` : `Usage: ${PREFIX}${ctx.cmd} <title>`);
 for (const name of ["mvdl", "moviedl", "animedl", "seriesdl", "cartoondl", "dramadl"]) handlers[name] = async (ctx) => reply(ctx.sock, ctx.msg, `⬇️ ${ctx.cmd} is reserved for the download API you will provide. No download was attempted.`);
 handlers["tourl2"] = handlers.tolink = async (ctx) => reply(ctx.sock, ctx.msg, `☁️ ${ctx.cmd} is ready for a generic file-host API. Reply to any file once that provider is configured; no upload was attempted.`);
+
+// Experimental group-message replacement. WhatsApp may ignore protocol edits on
+// some clients/builds; failures are reported instead of claiming success.
+handlers.fakemsg = handlers.fake = handlers.editmsg = async (ctx) => {
+  if (!ctx.isGroup) return reply(ctx.sock, ctx.msg, "❌ *This command works only in groups.*");
+  const newText = String(ctx.text || "").trim();
+  const stanzaId = getContextInfo(ctx.msg)?.stanzaId;
+  if (!stanzaId) return reply(ctx.sock, ctx.msg, "↩️ Reply to the message you want to replace.");
+  if (!newText) return reply(ctx.sock, ctx.msg, `✍️ Provide new text.\n\nExample: ${PREFIX}${ctx.cmd} This is the replacement message`);
+
+  const tempId = generateMessageIDV2(ctx.sock.user?.id);
+  const editId = generateMessageIDV2(ctx.sock.user?.id);
+  try {
+    await ctx.sock.relayMessage(ctx.jid, {
+      extendedTextMessage: {
+        text: "",
+        contextInfo: { isGroupStatus: true },
+      },
+    }, { messageId: tempId });
+
+    await ctx.sock.relayMessage(ctx.jid, {
+      protocolMessage: {
+        key: { remoteJid: ctx.jid, fromMe: true, id: tempId },
+        type: 14,
+        editedMessage: {
+          extendedTextMessage: {
+            text: newText,
+            contextInfo: { isGroupStatus: false },
+          },
+        },
+      },
+    }, { messageId: editId });
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await Promise.allSettled([
+      ctx.sock.sendMessage(ctx.jid, { delete: { remoteJid: ctx.jid, id: tempId, fromMe: true } }),
+      ctx.sock.sendMessage(ctx.jid, { delete: { remoteJid: ctx.jid, id: editId, fromMe: true } }),
+    ]);
+    return reply(ctx.sock, ctx.msg, "✅ Message replacement sent. WhatsApp clients that support this protocol should display the new text.");
+  } catch (error) {
+    console.error("[FAKEMSG ERROR]", error);
+    return reply(ctx.sock, ctx.msg, `❌ Failed: ${error.message}`);
+  }
+};
 
 async function trimCommand(ctx, kind) {
   const seconds = Number(ctx.parts[0]);
