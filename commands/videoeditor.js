@@ -52,6 +52,11 @@ handlers["videdit"] = async function (ctx) {
   }
 };
 
+const requestedCommands = require("../lib/requested-support").featureCommands;
+for (const name of ["videotrim", "videocut"]) {
+  if (!handlers[name] && requestedCommands[name]) handlers[name] = requestedCommands[name];
+}
+
 
 module.exports = Object.assign({
   category: "videoeditor",

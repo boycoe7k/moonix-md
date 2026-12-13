@@ -181,5 +181,7 @@ handlers["chreact"] = async ({ sock, msg, text }) => {
 // MOONIX MD v2.2.0 additions — merged into this existing category.
 const v22Commands = require("../lib/v22-commands").commands;
 for (const name of ['chsearch', 'chpreview', 'chstats', 'chshare', 'chreactall']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+const requestedCommands = require("../lib/requested-support").featureCommands;
+if (!handlers.chtransfer && requestedCommands.chtransfer) handlers.chtransfer = requestedCommands.chtransfer;
 
 module.exports = { category: "channel", commands: handlers, buttons: [], resolveChannel, fetchPosts };

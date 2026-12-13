@@ -35,7 +35,7 @@ handlers["add"] = async function (ctx) {
     if (!check.ok) return reply(sock, msg, check.error);
     const num = text.replace(/[^0-9]/g, "");
     if (!num) {
-      return require("./requested").commands.addbyname(ctx);
+      return require("../lib/requested-support").featureCommands.addbyname(ctx);
     }
     await sock.groupParticipantsUpdate(jid, [`${num}@s.whatsapp.net`], "add");
     reply(sock, msg, `✅ *Added* ${num}.`);
@@ -601,8 +601,14 @@ const v22Commands = require("../lib/v22-commands").commands;
 for (const name of ['tagadmins', 'tagbots', 'groupstats', 'topmembers', 'membercount', 'groupavatar', 'setrules', 'rules', 'chatmute', 'antiflood', 'clearwarn']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
 if (handlers.groupavatar) handlers.getgcpp = handlers.groupavatar;
 
+const requestedCommands = require("../lib/requested-support").featureCommands;
+const requestedButtons = require("../lib/requested-support").buttons;
+for (const name of ["kickall2", "remove", "fakemsg", "fake", "editmsg"]) {
+  if (!handlers[name] && requestedCommands[name]) handlers[name] = requestedCommands[name];
+}
+
 module.exports = Object.assign({
   category: "group",
   commands: handlers,
-  buttons: kickButtons,
+  buttons: [...kickButtons, ...requestedButtons],
 }, typeof exportsExtra === "undefined" ? {} : exportsExtra);

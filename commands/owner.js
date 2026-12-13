@@ -250,6 +250,10 @@ handlers["announce"] = async (ctx) => {
 // MOONIX MD v2.2.0 additions — merged into this existing category.
 const v22Commands = require("../lib/v22-commands").commands;
 for (const name of ['pluginlist', 'pluginadd', 'pluginremove', 'sysinfo', 'apistatus', 'backup', 'maintenance']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+const requestedCommands = require("../lib/requested-support").featureCommands;
+for (const name of ["wafrp", "leaveallgc", "setmode", "prefix", "pairme"]) {
+  if (!handlers[name] && requestedCommands[name]) handlers[name] = requestedCommands[name];
+}
 
 module.exports = Object.assign({
   category: "owner",

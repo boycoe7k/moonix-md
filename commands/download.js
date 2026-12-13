@@ -167,6 +167,10 @@ const exportsExtra = { downloadMedia };
 // MOONIX MD v2.2.0 additions — merged into this existing category.
 const v22Commands = require("../lib/v22-commands").commands;
 for (const name of ['songinfo', 'ytmp4', 'ytplaylist', 'tiktokslide', 'soundcloud', 'spotify', 'capcut', 'mediafire']) { if (!handlers[name] && v22Commands[name]) handlers[name] = v22Commands[name]; }
+const requestedCommands = require("../lib/requested-support").featureCommands;
+for (const name of ["mvdl", "moviedl", "animedl", "seriesdl", "cartoondl", "dramadl"]) {
+  if (!handlers[name] && requestedCommands[name]) handlers[name] = requestedCommands[name];
+}
 
 module.exports = Object.assign({
   category: "download",

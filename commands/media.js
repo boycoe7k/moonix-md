@@ -265,6 +265,11 @@ handlers["delsticker"] = async ({ sock, msg, jid, parts }) => {
 handlers["tostickervid"] = (ctx) => require("../lib/soundsticker").run(ctx);
 handlers["saudio"] = (ctx) => require("../lib/soundsticker").runAudioSticker(ctx);
 
+const requestedCommands = require("../lib/requested-support").featureCommands;
+for (const name of ["tourl2", "tolink", "audiotrim", "audiocut"]) {
+  if (!handlers[name] && requestedCommands[name]) handlers[name] = requestedCommands[name];
+}
+
 module.exports = Object.assign({
   category: "media",
   commands: handlers,
