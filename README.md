@@ -149,3 +149,21 @@ This project is distributed under the MIT License. See the `LICENSE` file if inc
   <br />
   <img src="https://capsule-render.vercel.app/api?type=rect&color=0:64fbd2,100:9a7cff&height=3&section=footer" width="100%" alt="" />
 </div>
+
+## About
+
+Moonix MD is a multi-session WhatsApp bot built with Node.js, Express, and Baileys. It combines session management, pairing, media tools, group utilities, games, AI integrations, sports updates, and a private web portal in one extensible project.
+
+The project is designed to keep each WhatsApp session isolated while providing a simple interface for pairing accounts, viewing connection status, managing preferences, and recovering archived sessions. Contributions and improvements are welcome.
+
+## Animations
+
+The Moonix web portal includes lightweight animations to make the interface feel responsive without distracting from the workflow:
+
+- The pairing artwork gently floats while its surrounding rings orbit continuously.
+- Decorative sparks pulse at different timings to create a subtle ambient effect.
+- Loading states use animated spinners so network activity is visible.
+- Buttons and interactive controls lift slightly on hover with smooth color and shadow transitions.
+- Selected avatars and form controls use animated-feeling focus and elevation states to make interactions clear.
+
+Animations are implemented with CSS transitions and keyframes, keeping them dependency-free and performant across desktop and mobile browsers.
