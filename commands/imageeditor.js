@@ -1,6 +1,6 @@
 // commands/imageeditor.js — imageeditor commands (split out of the old commands.js).
 const { PREFIX, getContextInfo, parseKV, reply } = require("../lib/helpers");
-const { runImageOp } = require("../lib/editor");
+const { runImageOp, showEditorMenu, buttons: editorButtons } = require("../lib/editor");
 
 const handlers = {};
 
@@ -77,11 +77,13 @@ handlers["watermark"] = async function (ctx) {
   }
 };
 
+handlers["imgstudio"] = async (ctx) => showEditorMenu(ctx, "image");
+
 handlers["imgedit"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {
     const [opName, ...opArgs] = parts;
-    if (!opName) return reply(sock, msg, `❓ *Usage:* ${PREFIX}imgedit <op> key=value... (reply to an image)\nOps: crop, rotate, straighten, flip, resize, brightness, saturation, hue, contrast, exposure, sharpen, blur, grayscale, sepia, invert, temperature, tint, opacity, pixelate, mosaic, posterize, edgeDetect, emboss, noiseReduction, vignette, text, rectangle, circle, line, arrow, watermark`);
+    if (!opName) return showEditorMenu(ctx, "image");
     await runImageOp(sock, msg, opName, parseKV(opArgs.join(" ")));
     return;
   }
@@ -104,5 +106,5 @@ handlers["flip"] = async ({ sock, msg, text }) => {
 module.exports = Object.assign({
   category: "imageeditor",
   commands: handlers,
-  buttons: (typeof buttons === "undefined" ? [] : buttons),
+  buttons: [...(typeof buttons === "undefined" ? [] : buttons), ...editorButtons.filter((b) => b.prefix === "imgtool:")],
 }, typeof exportsExtra === "undefined" ? {} : exportsExtra);

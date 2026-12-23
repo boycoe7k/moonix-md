@@ -1,6 +1,6 @@
 // commands/videoeditor.js — videoeditor commands (split out of the old commands.js).
 const { PREFIX, parseKV, reply } = require("../lib/helpers");
-const { runVideoOp } = require("../lib/editor");
+const { runVideoOp, showEditorMenu, buttons: editorButtons } = require("../lib/editor");
 
 const handlers = {};
 
@@ -42,17 +42,20 @@ handlers["volume"] = async function (ctx) {
   }
 };
 
+handlers["videostudio"] = async (ctx) => showEditorMenu(ctx, "video");
+
 handlers["videdit"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {
     const [vOpName, ...vOpArgs] = parts;
-    if (!vOpName) return reply(sock, msg, `❓ *Usage:* ${PREFIX}videdit <op> key=value... (reply to a video)\nOps: trim, crop, resize, rotate, flip, speed, brightness, contrast, saturation, hue, grayscale, sepia, invert, blur, sharpen, vignette, volume, mute, fadeIn, fadeOut, text, watermark, audioReplace, audioMix`);
+    if (!vOpName) return showEditorMenu(ctx, "video");
     await runVideoOp(sock, msg, vOpName, parseKV(vOpArgs.join(" ")));
     return;
   }
 };
 
-const requestedCommands = require("../lib/requested-support").featureCommands;
+const requestedSupport = require("../lib/requested-support");
+const requestedCommands = requestedSupport.featureCommands;
 for (const name of ["videotrim", "videocut"]) {
   if (!handlers[name] && requestedCommands[name]) handlers[name] = requestedCommands[name];
 }
@@ -61,5 +64,5 @@ for (const name of ["videotrim", "videocut"]) {
 module.exports = Object.assign({
   category: "videoeditor",
   commands: handlers,
-  buttons: (typeof buttons === "undefined" ? [] : buttons),
+  buttons: [...(typeof buttons === "undefined" ? [] : buttons), ...editorButtons.filter((b) => b.prefix === "vidtool:")],
 }, typeof exportsExtra === "undefined" ? {} : exportsExtra);

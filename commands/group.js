@@ -27,6 +27,9 @@ handlers["kick"] = handlers["promote"] = handlers["demote"] = async function (ct
   }
 };
 
+// .toadmin is a friendly alias for .promote; keep the API action as "promote".
+handlers["toadmin"] = async (ctx) => handlers["promote"]({ ...ctx, cmd: "promote" });
+
 handlers["add"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {

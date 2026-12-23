@@ -21,8 +21,6 @@ services:
         value: /tmp/moonix-sessions
       - key: DATA_DIR
         value: /tmp/moonix-data
-      - key: NEXA_VDL_API_KEY
-        sync: false
       - key: MAX_FILE_SIZE_MB
         value: "100"
       - key: DL_CONCURRENCY
@@ -37,5 +35,15 @@ services:
         sync: false
       - key: REMOVEBG_KEY
         sync: false
-      - key: OPENAI_API_KEY
+      - key: CAIMEX_API_KEY
         sync: false
+      - key: CAIMEX_MODEL
+        value: caimex/auto
+      - key: CAIMEX_WEB_MODEL
+        value: gpt-5-search-api
+      - key: CAIMEX_IMAGE_MODEL
+        value: gpt-image-1
+      - key: CAIMEX_TTS_MODEL
+        value: auto-tts
+      - key: CAIMEX_STT_MODEL
+        value: auto-stt

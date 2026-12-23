@@ -265,7 +265,8 @@ handlers["delsticker"] = async ({ sock, msg, jid, parts }) => {
 handlers["tostickervid"] = (ctx) => require("../lib/soundsticker").run(ctx);
 handlers["saudio"] = (ctx) => require("../lib/soundsticker").runAudioSticker(ctx);
 
-const requestedCommands = require("../lib/requested-support").featureCommands;
+const requestedSupport = require("../lib/requested-support");
+const requestedCommands = requestedSupport.featureCommands;
 for (const name of ["tourl2", "tolink", "audiotrim", "audiocut"]) {
   if (!handlers[name] && requestedCommands[name]) handlers[name] = requestedCommands[name];
 }
@@ -273,5 +274,5 @@ for (const name of ["tourl2", "tolink", "audiotrim", "audiocut"]) {
 module.exports = Object.assign({
   category: "media",
   commands: handlers,
-  buttons: (typeof buttons === "undefined" ? [] : buttons),
+  buttons: [...(typeof buttons === "undefined" ? [] : buttons), ...requestedSupport.buttons.filter((b) => b.prefix === "trimselect:")],
 }, typeof exportsExtra === "undefined" ? {} : exportsExtra);

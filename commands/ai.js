@@ -45,17 +45,17 @@ async function handleDetectLang(sock, msg, text) {
 }
 
 async function handleTTS(sock, msg, text) {
-  if (!api.openai) return reply(sock, msg, "❌ *TTS unavailable:* set `OPENAI_API_KEY` in your env.");
+  if (!api.openai) return reply(sock, msg, "❌ *Caimex AI unavailable:* set `CAIMEX_API_KEY` in your deployment environment.");
   try {
     const buf = await api.textToSpeech(text);
     await sock.sendMessage(msg.key.remoteJid, { audio: buf, mimetype: "audio/mpeg", ptt: true }, { quoted: msg });
   } catch (err) {
-    await reply(sock, msg, "❌ *TTS failed.* Try shorter text.");
+    await reply(sock, msg, `❌ *Caimex TTS failed:* ${err.message}`);
   }
 }
 
 async function handleTranscribe(sock, msg, { translateTo } = {}) {
-  if (!api.openai) return reply(sock, msg, "❌ *Transcription unavailable:* set `OPENAI_API_KEY` in your env.");
+  if (!api.openai) return reply(sock, msg, "❌ *Caimex AI unavailable:* set `CAIMEX_API_KEY` in your deployment environment.");
   const buf = await getQuotedOrDirectMedia(msg, "audio", sock);
   if (!buf) return reply(sock, msg, `❌ *Reply to a voice note with* \`${PREFIX}stt\``);
   try {
@@ -66,7 +66,7 @@ async function handleTranscribe(sock, msg, { translateTo } = {}) {
     }
     await reply(sock, msg, `🎙️ *Transcript:*\n\n${transcript}`);
   } catch (err) {
-    await reply(sock, msg, "❌ *Transcription failed.*");
+    await reply(sock, msg, `❌ *Caimex transcription failed:* ${err.message}`);
   }
 }
 
@@ -91,7 +91,7 @@ handlers["gemini"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {
     if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}gemini <query>`);
-    await handleAI(sock, msg, text, "ai", "gemini");
+    await handleAI(sock, msg, text, "ai");
     return;
   }
 };
@@ -100,7 +100,7 @@ handlers["deepseek"] = handlers["deep"] = async function (ctx) {
   const { sock, msg, jid, rawText, isGroup, parts, cmd, text, db, session, settings, startTime, isOwner } = ctx;
   {
     if (!text) return reply(sock, msg, `❓ *Usage:* ${PREFIX}${cmd} <query>`);
-    await handleAI(sock, msg, text, "ai", "deepseek");
+    await handleAI(sock, msg, text, "ai");
     return;
   }
 };

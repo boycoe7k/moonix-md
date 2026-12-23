@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="250" viewBox="0 0 1200 250" role="img" aria-labelledby="title desc">
+  <title id="title">MOONIX MD</title>
+  <desc id="desc">Animated MOONIX MD WhatsApp automation banner.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07131c"/><stop offset=".55" stop-color="#102c36"/><stop offset="1" stop-color="#11152b"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#64fbd2"/><stop offset=".5" stop-color="#76baff"/><stop offset="1" stop-color="#c18aff"/>
+      <animate attributeName="x1" values="0;1;0" dur="7s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="1;0;1" dur="7s" repeatCount="indefinite"/>
+    </linearGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="1200" height="250" rx="28" fill="url(#bg)"/>
+  <circle cx="1030" cy="30" r="145" fill="#65fbd2" opacity=".07"><animate attributeName="r" values="125;165;125" dur="6s" repeatCount="indefinite"/></circle>
+  <circle cx="110" cy="240" r="170" fill="#9a7cff" opacity=".08"><animate attributeName="r" values="150;190;150" dur="8s" repeatCount="indefinite"/></circle>
+  <path d="M0 195 Q300 120 600 190 T1200 150" fill="none" stroke="url(#shine)" stroke-width="2" opacity=".55">
+    <animate attributeName="d" values="M0 195 Q300 120 600 190 T1200 150;M0 160 Q300 220 600 145 T1200 185;M0 195 Q300 120 600 190 T1200 150" dur="9s" repeatCount="indefinite"/>
+  </path>
+  <text x="72" y="112" fill="#f5fbff" font-family="Inter,Arial,sans-serif" font-size="68" font-weight="800" letter-spacing="3">MOONIX <tspan fill="url(#shine)" filter="url(#glow)">MD</tspan></text>
+  <text x="76" y="157" fill="#b9cbd4" font-family="Inter,Arial,sans-serif" font-size="22" letter-spacing="5">WHATSAPP AUTOMATION</text>
+  <rect x="76" y="185" width="180" height="34" rx="17" fill="#64fbd2" opacity=".13" stroke="#64fbd2" stroke-opacity=".7"/>
+  <circle cx="96" cy="202" r="5" fill="#64fbd2"><animate attributeName="opacity" values="1;.25;1" dur="1.5s" repeatCount="indefinite"/></circle>
+  <text x="111" y="208" fill="#cffff1" font-family="Inter,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="2">READY TO CONNECT</text>
+  <text x="1120" y="222" text-anchor="end" fill="#8ca6b3" font-family="monospace" font-size="13">BUILT FOR WHATSAPP</text>
+</svg>

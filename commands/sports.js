@@ -1,5 +1,6 @@
 // commands/sports.js — sports commands (split out of the old commands.js).
-const { PREFIX, reply, wrapCaption } = require("../lib/helpers");
+const { PREFIX, reply, wrapCaption, relayNative } = require("../lib/helpers");
+const { generateWAMessageContent, proto } = require("../lib/baileys-bridge.js");
 
 const handlers = {};
 
@@ -194,6 +195,76 @@ function snMatchLine(m, i) {
   return `*${i}.* ${home}  ${score}  ${away}\n     ${league ? `🏆 ${league}` : ""}${league && status ? " · " : ""}${status ? `⏱ ${status}` : ""}\n`;
 }
 
+
+// SportsNow fixtures are sent as a thumbnail carousel. Team crests are preferred;
+// league artwork is used as a fallback when the feed provides it.
+const snGuess = (o, ...paths) => {
+  for (const p of paths) {
+    const v = p.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
+    if (v !== undefined && v !== null && v !== "") return v;
+  }
+  return undefined;
+};
+const snImage = (m) => {
+  const value = snGuess(m,
+    "team1.logoUrl", "team1.logo", "team1.icon", "team1.image",
+    "team2.logoUrl", "team2.logo", "team2.icon", "team2.image",
+    "leagueLogo", "league.logoUrl", "league.logo", "league.icon", "cover", "thumbnail", "image");
+  let url = typeof value === "string" ? value : snGuess(value || {}, "url", "imageUrl", "src");
+  if (!url) return null;
+  if (url.startsWith("//")) return `https:${url}`;
+  if (url.startsWith("/")) return `https://sportsnow.top${url}`;
+  return url;
+};
+const snTeam = (m, n) => snGuess(m, `team${n}.name`, `${n === 1 ? "homeTeam" : "awayTeam"}.name`, n === 1 ? "homeTeam" : "awayTeam") || (n === 1 ? "Home" : "Away");
+const snFixtureTime = (m) => snGuess(m, "matchTimeText", "startTimeText", "timeText", "matchTime", "startTime", "matchDate") || "Time TBA";
+
+handlers["snfixtures"] = handlers["fixtures"] = handlers["fx"] = (ctx) => safe(ctx, async () => {
+  const sport = ["football", "basketball"].includes((ctx.parts[0] || "").toLowerCase()) ? ctx.parts[0].toLowerCase() : null;
+  const fixtures = await sportsNow.fixtureMatches(sport);
+  if (!fixtures.length) throw new Error("No upcoming fixtures found right now");
+  const IM = proto.Message.InteractiveMessage;
+  const cards = [];
+  for (const m of fixtures.slice(0, 10)) {
+    const thumbnail = snImage(m);
+    if (!thumbnail) continue;
+    try {
+      const media = await generateWAMessageContent({ image: { url: thumbnail } }, { upload: ctx.sock.waUploadToServer });
+      const league = snGuess(m, "leagueName", "league.name", "league") || "SportsNow";
+      const status = snGuess(m, "statusText", "matchStatus", "status") || "Upcoming";
+      const body = `⚽ ${snTeam(m, 1)}
+
+🆚
+
+${snTeam(m, 2)}
+
+🏆 ${league}
+🗓 ${snFixtureTime(m)}
+${status}`;
+      cards.push({
+        header: IM.Header.create({ hasMediaAttachment: true, imageMessage: media.imageMessage }),
+        body: IM.Body.create({ text: body.slice(0, 900) }),
+        footer: IM.Footer.create({ text: "SPORTSNOW • FIXTURES" }),
+        nativeFlowMessage: IM.NativeFlowMessage.create({ buttons: [{
+          name: "cta_url",
+          buttonParamsJson: JSON.stringify({ display_text: "Open SportsNow", url: "https://sportsnow.top/", merchant_url: "https://sportsnow.top/" }),
+        }] }),
+      });
+    } catch (e) { console.warn("[sportsnow fixtures] thumbnail skipped:", e.message); }
+  }
+  if (!cards.length) {
+    let text = `📅 *SPORTSNOW UPCOMING FIXTURES*\n${LINE}\n\n`;
+    fixtures.slice(0, 15).forEach((m, i) => { text += `*${i + 1}.* ${snTeam(m, 1)} vs ${snTeam(m, 2)}\n   🗓 ${snFixtureTime(m)}\n\n`; });
+    return reply(ctx.sock, ctx.msg, text + "\n_The feed did not provide thumbnail images for these fixtures._");
+  }
+  await relayNative(ctx.sock, ctx.jid, ctx.msg, IM.create({
+    body: IM.Body.create({ text: `📅 SPORTSNOW FIXTURES\n${cards.length} upcoming matches • swipe to browse →` }),
+    footer: IM.Footer.create({ text: "MOONIX MD" }),
+    header: IM.Header.create({ title: "UPCOMING FIXTURES", hasMediaAttachment: false }),
+    carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 }),
+  }));
+});
+
 handlers["snlive"] = (ctx) => safe(ctx, async () => {
   const sport = ["football", "basketball"].includes((ctx.parts[0] || "").toLowerCase()) ? ctx.parts[0].toLowerCase() : null;
   const matches = await sportsNow.liveMatches(sport);
@@ -257,6 +328,11 @@ handlers["snfetch"] = async (ctx) => {
     snFetching = false;
   }
 };
+
+// Short aliases for frequently used SportsNow commands.
+handlers["slive"] = handlers["snlive"];
+handlers["snews"] = handlers["snnews"];
+handlers["sleagues"] = handlers["snleagues"];
 
 module.exports = Object.assign({
   category: "sports",

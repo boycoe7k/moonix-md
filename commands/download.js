@@ -1,5 +1,6 @@
 // commands/download.js — download commands (split out of the old commands.js).
 const { BOT_NAME, PREFIX, pickQuality, react, reply, resolveTargetJid, sendButtons, urlToBuffer, wrapCaption } = require("../lib/helpers");
+const sharp = require("sharp");
 
 const handlers = {};
 
@@ -8,13 +9,14 @@ handlers["getpp"] = handlers["fullpp"] = async function (ctx) {
   {
     const target = resolveTargetJid(msg, text);
     try {
-      const url = await sock.profilePictureUrl(target, cmd === "fullpp" ? "image" : "preview");
+      const url = await sock.profilePictureUrl(target, "image");
       const buf = await urlToBuffer(url);
       const cap = wrapCaption(`🖼️ *Profile picture of* @${target.split("@")[0]}`);
       if (cmd === "fullpp") {
         await sock.sendMessage(jid, { document: buf, mimetype: "image/jpeg", fileName: `${target.split("@")[0]}-profile.jpg`, caption: cap, mentions: [target] }, { quoted: msg });
       } else {
-        await sock.sendMessage(jid, { image: buf, caption: cap, mentions: [target] }, { quoted: msg });
+        const cropped = await sharp(buf).resize(640, 640, { fit: "cover" }).jpeg({ quality: 92 }).toBuffer();
+        await sock.sendMessage(jid, { image: cropped, caption: cap, mentions: [target] }, { quoted: msg });
       }
     } catch (err) {
       await reply(sock, msg, "❌ *No profile picture found* (none set, or their privacy settings hide it).");

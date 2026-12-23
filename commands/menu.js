@@ -9,7 +9,7 @@ const handlers = {};
 const CHANNEL_URL = `https://whatsapp.com/channel/${process.env.CHANNEL_INVITE_CODE || "0029VbBxPYN2kNFj3I1H1e0f"}`;
 const WEBSITE_URL = "https://mxbot.netfy.co.zw";
 const CATEGORIES = [
-  { cmd: "toolsmenu", title: "MAIN & TOOLS", emoji: "🛠", sections: [["🛠 TOOLS", "tools"], ["🔐 TEMP NUMBERS", "temp"]], main: true },
+  { cmd: "toolsmenu", title: "MAIN & TOOLS", emoji: "🛠", sections: [["🛠 TOOLS", "tools"]], main: true },
   { cmd: "dlmenu", title: "DOWNLOAD", emoji: "📥", sections: [["📥 DOWNLOADS", "download"]] },
   { cmd: "searchmenu", title: "SEARCH & SPORTS", emoji: "🔎", sections: [["🔎 SEARCH", "search"], ["⚽ SPORTS (.f* .b* need APIMOVIE_KEY · .sn* free)", "sports"]] },
   { cmd: "aimenu", title: "AI & VOICE", emoji: "🤖", sections: [["🎙️ VOICE & AI", "ai"]] },
