@@ -167,3 +167,7 @@ The Moonix web portal includes lightweight animations to make the interface feel
 - Selected avatars and form controls use animated-feeling focus and elevation states to make interactions clear.
 
 Animations are implemented with CSS transitions and keyframes, keeping them dependency-free and performant across desktop and mobile browsers.
+
+## Live Animation
+
+![Animated Moonix MD banner](assets/moonix-live-banner.svg)
